@@ -1,0 +1,440 @@
+#!/usr/bin/env python3
+"""Zkontroluje rodokmen.json a vygeneruje z něj rodokmen.html a rodokmen.ged.
+
+Použití:  python3 nastroje/build.py            (kontrola + sestavení)
+          python3 nastroje/build.py --check    (jen kontrola, nic nezapíše)
+
+Chyby (ERROR) sestavení zastaví, varování (WARN) ne.
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "rodokmen.json"
+TEMPLATE = ROOT / "nastroje" / "sablona.html"
+OUT_HTML = ROOT / "rodokmen.html"
+OUT_GED = ROOT / "rodokmen.ged"
+
+ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+DATE_RE = re.compile(r"^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$")
+DATE_QUALS = {"about", "before", "after", "calculated"}
+STATUSES = {"verified", "family", "hypothesis"}
+
+PERSON_KEYS = {"given", "surname", "marriedSurname", "sex", "father", "mother", "birth", "baptism",
+               "death", "burial", "occupation", "residence", "summary", "notes", "status", "updated",
+               "hidden", "aka"}
+EVENT_KEYS = {"date", "dateQual", "place", "uncertain", "note", "cite"}
+CITE_KEYS = {"source", "where", "note"}
+OCC_KEYS = {"text", "date", "place", "cite", "uncertain"}
+RES_KEYS = {"place", "date", "note", "cite", "uncertain"}
+UNION_KEYS = {"partners", "marriage", "divorce", "note", "type"}
+SOURCE_KEYS = {"title", "short", "archive", "signature", "type", "url", "ref", "note"}
+META_KEYS = {"title", "root", "updated", "newSince", "missingDepth", "lines"}
+
+errors, warnings = [], []
+err = lambda m: errors.append(m)
+warn = lambda m: warnings.append(m)
+
+
+def check_keys(obj, allowed, where):
+    if not isinstance(obj, dict):
+        err(f"{where}: má být objekt, je {type(obj).__name__}")
+        return False
+    for k in obj:
+        if k not in allowed:
+            err(f"{where}: neznámé pole „{k}“ (povolená: {', '.join(sorted(allowed))})")
+    return True
+
+
+def check_date(v, where):
+    if v is None:
+        return
+    if not isinstance(v, str) or not all(DATE_RE.match(part) for part in v.split("/")):
+        err(f"{where}: datum „{v}“ není ve tvaru RRRR, RRRR-MM, RRRR-MM-DD (rozsah RRRR/RRRR)")
+
+
+def check_cites(cites, where, sources):
+    if cites is None:
+        return
+    if not isinstance(cites, list):
+        err(f"{where}.cite: má být pole")
+        return
+    for i, c in enumerate(cites):
+        w = f"{where}.cite[{i}]"
+        if check_keys(c, CITE_KEYS, w):
+            if c.get("source") not in sources:
+                err(f"{w}: zdroj „{c.get('source')}“ není v sources")
+
+
+def check_event(ev, where, sources):
+    if ev is None:
+        return
+    if not check_keys(ev, EVENT_KEYS, where):
+        return
+    check_date(ev.get("date"), f"{where}.date")
+    if "dateQual" in ev and ev["dateQual"] not in DATE_QUALS:
+        err(f"{where}.dateQual: „{ev['dateQual']}“ (povolené: {', '.join(sorted(DATE_QUALS))})")
+    u = ev.get("uncertain")
+    if u is not None and u is not True and not (isinstance(u, list) and set(u) <= {"date", "place"}):
+        err(f"{where}.uncertain: má být true nebo pole z [\"date\", \"place\"]")
+    check_cites(ev.get("cite"), where, sources)
+
+
+def validate(d):
+    for k in ("meta", "people"):
+        if k not in d:
+            err(f"chybí klíč „{k}“")
+    for k in d:
+        if k not in {"meta", "people", "unions", "sources", "$schema"}:
+            err(f"neznámý klíč nejvyšší úrovně „{k}“")
+    meta, people = d.get("meta", {}), d.get("people", {})
+    sources, unions = d.get("sources", {}), d.get("unions", [])
+    check_keys(meta, META_KEYS, "meta")
+    if meta.get("root") not in people:
+        err(f"meta.root „{meta.get('root')}“ není v people")
+    for k in ("updated", "newSince"):
+        check_date(meta.get(k), f"meta.{k}")
+
+    for sid, s in sources.items():
+        if not ID_RE.match(sid):
+            err(f"sources: id „{sid}“ má obsahovat jen malá písmena bez diakritiky, číslice a pomlčky")
+        if check_keys(s, SOURCE_KEYS, f"sources.{sid}") and not s.get("title"):
+            err(f"sources.{sid}: chybí title")
+
+    for pid, p in people.items():
+        w = f"people.{pid}"
+        if not ID_RE.match(pid):
+            err(f"{w}: id má obsahovat jen malá písmena bez diakritiky, číslice a pomlčky")
+        if not check_keys(p, PERSON_KEYS, w):
+            continue
+        if not p.get("given"):
+            warn(f"{w}: chybí křestní jméno (given)")
+        if p.get("sex") not in ("M", "F", "U"):
+            err(f"{w}.sex: má být M, F nebo U")
+        for rel, sex in (("father", "M"), ("mother", "F")):
+            ref = p.get(rel)
+            if ref is None:
+                continue
+            if ref not in people:
+                err(f"{w}.{rel}: „{ref}“ není v people")
+            elif people[ref].get("sex") not in (sex, "U"):
+                err(f"{w}.{rel}: „{ref}“ má pohlaví {people[ref].get('sex')}")
+            if ref == pid:
+                err(f"{w}.{rel}: osoba je sama sobě rodičem")
+        for ev in ("birth", "baptism", "death", "burial"):
+            check_event(p.get(ev), f"{w}.{ev}", sources)
+        for key, allowed in (("occupation", OCC_KEYS), ("residence", RES_KEYS)):
+            items = p.get(key, [])
+            if not isinstance(items, list):
+                err(f"{w}.{key}: má být pole")
+                continue
+            for i, o in enumerate(items):
+                if check_keys(o, allowed, f"{w}.{key}[{i}]"):
+                    check_date(o.get("date"), f"{w}.{key}[{i}].date")
+                    check_cites(o.get("cite"), f"{w}.{key}[{i}]", sources)
+        if "notes" in p and not (isinstance(p["notes"], list) and all(isinstance(n, str) for n in p["notes"])):
+            err(f"{w}.notes: má být pole textů")
+        if "status" in p and p["status"] not in STATUSES:
+            err(f"{w}.status: „{p['status']}“ (povolené: {', '.join(sorted(STATUSES))})")
+        check_date(p.get("updated"), f"{w}.updated")
+        if p.get("status") == "verified" and not any(
+                (p.get(e) or {}).get("cite") for e in ("birth", "baptism", "death", "burial")):
+            pass  # ověřeno může být i nepřímo (ze zápisu potomka) – bez varování
+        if p.get("birth", {}).get("date") and p.get("death", {}).get("date"):
+            if p["death"]["date"][:4] < p["birth"]["date"][:4] and p["death"].get("dateQual") != "before":
+                err(f"{w}: úmrtí před narozením")
+
+    # cykly v předcích
+    def has_cycle(start):
+        stack, seen = [start], set()
+        while stack:
+            cur = stack.pop()
+            for rel in ("father", "mother"):
+                r = people.get(cur, {}).get(rel)
+                if r == start:
+                    return True
+                if r and r not in seen:
+                    seen.add(r)
+                    stack.append(r)
+        return False
+    for pid in people:
+        if has_cycle(pid):
+            err(f"people.{pid}: osoba je sama svým předkem (cyklus)")
+
+    # rodič mladší než dítě
+    for pid, p in people.items():
+        b = (p.get("birth") or {}).get("date")
+        for rel in ("father", "mother"):
+            par = people.get(p.get(rel) or "", {})
+            pb = (par.get("birth") or {}).get("date")
+            if b and pb and int(pb[:4]) > int(b[:4]) - 12:
+                warn(f"people.{pid}: {rel} „{p[rel]}“ narozen(a) {pb[:4]}, dítě {b[:4]} – zkontroluj")
+
+    seen_pairs = set()
+    for i, u in enumerate(unions):
+        w = f"unions[{i}]"
+        if not check_keys(u, UNION_KEYS, w):
+            continue
+        parts = u.get("partners")
+        if not isinstance(parts, list) or not 1 <= len(parts) <= 2:
+            err(f"{w}.partners: má být pole s 1–2 partnery")
+            continue
+        ids = []
+        for j, x in enumerate(parts):
+            if isinstance(x, str):
+                if x not in people:
+                    err(f"{w}.partners[{j}]: „{x}“ není v people")
+                ids.append(x)
+            elif isinstance(x, dict):
+                check_keys(x, {"name", "sex", "note"}, f"{w}.partners[{j}]")
+                if not x.get("name"):
+                    err(f"{w}.partners[{j}]: externí partner musí mít name")
+            else:
+                err(f"{w}.partners[{j}]: má být id osoby nebo objekt {{name, sex, note}}")
+        if len(ids) == 2:
+            key = tuple(sorted(ids))
+            if key in seen_pairs:
+                err(f"{w}: pár {key} je v unions dvakrát")
+            seen_pairs.add(key)
+        check_event(u.get("marriage"), f"{w}.marriage", sources)
+        check_event(u.get("divorce"), f"{w}.divorce", sources)
+
+    # nedosažitelné osoby (nejsou předek ani sourozenec předka) – jen info
+    root = meta.get("root")
+    anc, stack = set(), [root]
+    while stack:
+        cur = stack.pop()
+        if cur in anc or cur not in people:
+            continue
+        anc.add(cur)
+        stack += [people[cur].get("father"), people[cur].get("mother")]
+    shown = set(anc)
+    for pid, p in people.items():
+        if (p.get("father") or p.get("mother")) and any(
+                q != pid and people[q].get("father") == p.get("father") and people[q].get("mother") == p.get("mother")
+                for q in anc if q in people):
+            shown.add(pid)
+    for pid, p in people.items():
+        if pid not in shown and not p.get("hidden"):
+            warn(f"people.{pid}: není předek ani sourozenec předka – ve stromu se ukáže jen v detailu partnera/rodiče")
+
+
+# ---------------------------------------------------------------- Co chybí
+def missing_report(d):
+    """Mezery v datech předků do hloubky meta.missingDepth (výchozí 3 = praprarodiče)."""
+    people, meta = d["people"], d["meta"]
+    depth = meta.get("missingDepth", 3)
+    gen, queue = {}, [(meta["root"], 0)]
+    while queue:
+        pid, g = queue.pop(0)
+        if pid in gen or pid not in people or g > depth:
+            continue
+        gen[pid] = g
+        queue += [(people[pid].get(r), g + 1) for r in ("father", "mother") if people[pid].get(r)]
+    def name(pid):
+        p = people[pid]
+        return f"{p.get('given', '?')} {p.get('marriedSurname') or p.get('surname') or '?'} ({pid})"
+    def married(a, b):
+        for u in d.get("unions", []):
+            if a in u["partners"] and b in u["partners"]:
+                return bool((u.get("marriage") or {}).get("date"))
+        return False
+    out = {"Datum narození": [], "Rodné příjmení": [], "Datum úmrtí": [], "Sňatek (datum)": []}
+    for pid, g in sorted(gen.items(), key=lambda x: x[1]):
+        p = people[pid]
+        if g > 0:
+            if not (p.get("birth") or {}).get("date") and not (p.get("baptism") or {}).get("date"):
+                out["Datum narození"].append(name(pid))
+            if not p.get("surname"):
+                out["Rodné příjmení"].append(name(pid))
+            if p.get("death") is not None and not p["death"].get("date"):
+                out["Datum úmrtí"].append(name(pid))
+        f, m = p.get("father"), p.get("mother")
+        if g < depth and f and m and not married(f, m):
+            out["Sňatek (datum)"].append(f"{name(f)} + {name(m)}")
+    return {k: v for k, v in out.items() if v}
+
+
+# ---------------------------------------------------------------- GEDCOM
+MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+QUAL = {"about": "ABT ", "before": "BEF ", "after": "AFT ", "calculated": "CAL "}
+
+
+def ged_date(date, qual=None):
+    def one(s):
+        parts = s.split("-")
+        if len(parts) == 3:
+            return f"{int(parts[2])} {MONTHS[int(parts[1]) - 1]} {parts[0]}"
+        if len(parts) == 2:
+            return f"{MONTHS[int(parts[1]) - 1]} {parts[0]}"
+        return parts[0]
+    if "/" in date:
+        a, b = date.split("/")
+        return f"BET {one(a)} AND {one(b)}"
+    return QUAL.get(qual, "") + one(date)
+
+
+def ged_text(lines, level, tag, text):
+    """Víceřádkový text s CONC/CONT (max ~200 znaků na řádek)."""
+    first = True
+    for para in str(text).split("\n"):
+        chunks = [para[i:i + 200] for i in range(0, len(para), 200)] or [""]
+        for j, ch in enumerate(chunks):
+            if first:
+                lines.append(f"{level} {tag} {ch}")
+                first = False
+            else:
+                lines.append(f"{level + 1} {'CONC' if j else 'CONT'} {ch}")
+
+
+def build_gedcom(d):
+    people, sources = d["people"], d.get("sources", {})
+    ids = {pid: f"@I{i}@" for i, pid in enumerate(people, 1)}
+    sids = {sid: f"@S{i}@" for i, sid in enumerate(sources, 1)}
+
+    # rodiny: z unions + z párů rodičů u dětí
+    fams = {}
+    def fam_key(a, b):
+        return (a or "", b or "")
+    def fam(a, b):
+        k = fam_key(a, b)
+        if k not in fams:
+            fams[k] = {"husb": a, "wife": b, "chil": [], "union": None, "ext": []}
+        return fams[k]
+    for u in d.get("unions", []):
+        inner = [x for x in u["partners"] if isinstance(x, str)]
+        ext = [x for x in u["partners"] if isinstance(x, dict)]
+        m = next((x for x in inner if people[x].get("sex") == "M"), None)
+        f = next((x for x in inner if x != m), None)
+        fr = fam(m, f)
+        fr["union"] = u
+        fr["ext"] = ext
+    for pid, p in people.items():
+        if p.get("father") or p.get("mother"):
+            fam(p.get("father"), p.get("mother"))["chil"].append(pid)
+    famids = {k: f"@F{i}@" for i, k in enumerate(fams, 1)}
+
+    def sort_key(pid):
+        b = people[pid].get("birth") or people[pid].get("baptism") or {}
+        return (b.get("date") or "9999").split("/")[0]
+
+    L = ["0 HEAD", "1 SOUR rodokmen-build", "1 GEDC", "2 VERS 5.5.1", "2 FORM LINEAGE-LINKED",
+         "1 CHAR UTF-8", "1 LANG Czech", "1 NOTE Generováno z rodokmen.json – neupravovat ručně."]
+
+    def event(tag, ev, lvl=1):
+        if ev is None:
+            return
+        has = ev.get("date") or ev.get("place")
+        L.append(f"{lvl} {tag}" + ("" if has or ev.get("cite") or ev.get("note") else " Y"))
+        if ev.get("date"):
+            L.append(f"{lvl + 1} DATE {ged_date(ev['date'], ev.get('dateQual'))}")
+        if ev.get("place"):
+            unc = ev.get("uncertain") is True or "place" in (ev.get("uncertain") or [])
+            L.append(f"{lvl + 1} PLAC {ev['place']}{' (?)' if unc else ''}")
+        for c in ev.get("cite", []):
+            L.append(f"{lvl + 1} SOUR {sids[c['source']]}")
+            if c.get("where"):
+                L.append(f"{lvl + 2} PAGE {c['where']}")
+        if ev.get("note"):
+            ged_text(L, lvl + 1, "NOTE", ev["note"])
+
+    for pid, p in people.items():
+        L.append(f"0 {ids[pid]} INDI")
+        L.append(f"1 NAME {p.get('given', '')} /{p.get('surname') or ''}/")
+        if p.get("marriedSurname"):
+            L.append(f"2 _MARNM {p['marriedSurname']}")
+        L.append(f"1 SEX {p.get('sex', 'U')}")
+        event("BIRT", p.get("birth"))
+        event("CHR", p.get("baptism"))
+        event("DEAT", p.get("death"))
+        event("BURI", p.get("burial"))
+        for o in p.get("occupation", []):
+            L.append(f"1 OCCU {o['text']}")
+            if o.get("date"):
+                L.append(f"2 DATE {ged_date(o['date'])}")
+        for r in p.get("residence", []):
+            L.append("1 RESI")
+            if r.get("date"):
+                L.append(f"2 DATE {ged_date(r['date'])}")
+            L.append(f"2 PLAC {r['place']}")
+        notes = ([p["summary"]] if p.get("summary") else []) + p.get("notes", [])
+        for n in notes:
+            ged_text(L, 1, "NOTE", n)
+        L.append(f"1 _UID {pid}")
+        for k, fr in fams.items():
+            if pid in (fr["husb"], fr["wife"]):
+                L.append(f"1 FAMS {famids[k]}")
+        if p.get("father") or p.get("mother"):
+            L.append(f"1 FAMC {famids[fam_key(p.get('father'), p.get('mother'))]}")
+
+    for k, fr in fams.items():
+        L.append(f"0 {famids[k]} FAM")
+        if fr["husb"]:
+            L.append(f"1 HUSB {ids[fr['husb']]}")
+        if fr["wife"]:
+            L.append(f"1 WIFE {ids[fr['wife']]}")
+        u = fr["union"] or {}
+        event("MARR", u.get("marriage"))
+        event("DIV", u.get("divorce"))
+        for x in fr["ext"]:
+            ged_text(L, 1, "NOTE", f"Partner: {x['name']}" + (f" ({x['note']})" if x.get("note") else ""))
+        if u.get("note"):
+            ged_text(L, 1, "NOTE", u["note"])
+        for c in sorted(fr["chil"], key=sort_key):
+            L.append(f"1 CHIL {ids[c]}")
+
+    for sid, s in sources.items():
+        L.append(f"0 {sids[sid]} SOUR")
+        L.append(f"1 TITL {s['title']}")
+        if s.get("archive"):
+            L.append(f"1 REPO")
+            L.append(f"2 NAME {s['archive']}")
+            if s.get("signature"):
+                L.append(f"2 CALN sign. {s['signature']}")
+        if s.get("url"):
+            L.append(f"1 WWW {s['url']}")
+        for k in ("ref", "note"):
+            if s.get(k):
+                ged_text(L, 1, "NOTE", s[k])
+    L.append("0 TRLR")
+    return "\n".join(L) + "\n"
+
+
+def main():
+    check_only = "--check" in sys.argv
+    try:
+        d = json.loads(DATA.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        print(f"ERROR: rodokmen.json není platný JSON: {e}")
+        sys.exit(1)
+    validate(d)
+    for w in warnings:
+        print("WARN: ", w)
+    for e in errors:
+        print("ERROR:", e)
+    if errors:
+        print(f"\n{len(errors)} chyb – nic nezapsáno.")
+        sys.exit(1)
+    n = len(d["people"])
+    miss = missing_report(d)
+    if miss:
+        print(f"Co chybí (do hloubky {d['meta'].get('missingDepth', 3)}):")
+        for k, v in miss.items():
+            print(f"  {k}: " + "; ".join(v))
+    if check_only:
+        print(f"OK – {n} osob, {len(warnings)} varování.")
+        return
+    tpl = TEMPLATE.read_text(encoding="utf-8")
+    payload = json.dumps(d, ensure_ascii=False, indent=1).replace("</", "<\\/")
+    if "/*__DATA__*/" not in tpl:
+        print("ERROR: v šabloně chybí /*__DATA__*/")
+        sys.exit(1)
+    OUT_HTML.write_text(tpl.replace("/*__DATA__*/", payload), encoding="utf-8")
+    OUT_GED.write_text(build_gedcom(d), encoding="utf-8")
+    print(f"OK – {n} osob · zapsáno {OUT_HTML.name} a {OUT_GED.name} ({len(warnings)} varování)")
+
+
+if __name__ == "__main__":
+    main()

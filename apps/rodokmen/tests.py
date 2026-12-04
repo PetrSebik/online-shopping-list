@@ -1,0 +1,93 @@
+import json
+import uuid
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+
+from .models import ShareLink, TreeVersion
+
+TREE = {
+    "meta": {"title": "Rodokmen", "root": "test-ja-2000", "updated": "2026-12-04"},
+    "people": {
+        "test-ja-2000": {"given": "Já", "surname": "Testovací", "sex": "M", "father": "test-otec-1970",
+                         "birth": {"date": "2000-01-01"}, "status": "family"},
+        "test-otec-1970": {"given": "Otec", "surname": "Testovací", "sex": "M", "status": "family"},
+    },
+    "unions": [],
+    "sources": {},
+}
+
+
+def upload(name, content):
+    return SimpleUploadedFile(name, content, content_type="application/json")
+
+
+class TreeViewTests(TestCase):
+    def setUp(self):
+        self.link = ShareLink.objects.create(note="test")
+
+    def test_unknown_token_is_404(self):
+        TreeVersion.objects.create(data=TREE)
+        self.assertEqual(self.client.get(f"/rodokmen/{uuid.uuid4()}/").status_code, 404)
+
+    def test_tree_without_upload(self):
+        r = self.client.get(self.link.get_absolute_url())
+        self.assertContains(r, "zatím není nahraný")
+
+    def test_newest_version_is_shown_without_login(self):
+        TreeVersion.objects.create(data={**TREE, "meta": {**TREE["meta"], "title": "Stará"}})
+        TreeVersion.objects.create(data=TREE)
+        r = self.client.get(self.link.get_absolute_url())
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["X-Robots-Tag"], "noindex, nofollow")
+        html = r.content.decode()
+        self.assertIn('"test-otec-1970"', html)
+        self.assertNotIn('"Stará"', html)
+        self.assertNotIn("/*__DATA__*/", html)
+
+    def test_script_close_tag_in_data_is_escaped(self):
+        data = json.loads(json.dumps(TREE))
+        data["people"]["test-otec-1970"]["summary"] = "</script><b>x</b>"
+        TreeVersion.objects.create(data=data)
+        html = self.client.get(self.link.get_absolute_url()).content.decode()
+        self.assertNotIn("</script><b>", html)
+
+    def test_gedcom_download(self):
+        TreeVersion.objects.create(data=TREE)
+        r = self.client.get(self.link.get_absolute_url() + "rodokmen.ged")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("0 HEAD", r.content.decode())
+
+    def test_revoked_link_is_404(self):
+        url = self.link.get_absolute_url()
+        self.link.delete()
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+
+class AdminUploadTests(TestCase):
+    def setUp(self):
+        user = get_user_model().objects.create_superuser("admin", "admin@example.com", "x")
+        self.client.force_login(user)
+
+    def post(self, f):
+        return self.client.post("/admin/rodokmen/treeversion/add/", {"json_file": f, "note": "test"}, follow=True)
+
+    def test_valid_upload_creates_version(self):
+        r = self.post(upload("rodokmen.json", json.dumps(TREE).encode()))
+        self.assertEqual(r.status_code, 200)
+        v = TreeVersion.current()
+        self.assertEqual(v.people_count, 2)
+        self.assertEqual(v.note, "test")
+
+    def test_invalid_json_is_rejected(self):
+        r = self.post(upload("rodokmen.json", b"{nope"))
+        self.assertContains(r, "není platný JSON")
+        self.assertFalse(TreeVersion.objects.exists())
+
+    def test_data_errors_are_rejected(self):
+        bad = json.loads(json.dumps(TREE))
+        bad["people"]["test-ja-2000"]["birthday"] = "2000"
+        r = self.post(upload("rodokmen.json", json.dumps(bad).encode()))
+        self.assertContains(r, "neznámé pole")
+        self.assertFalse(TreeVersion.objects.exists())

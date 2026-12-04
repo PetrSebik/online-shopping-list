@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "apps.recipe",
     "apps.clockify",
     "apps.house_construction",
+    "apps.rodokmen",
 ]
 
 MIDDLEWARE = [
