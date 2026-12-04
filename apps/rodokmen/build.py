@@ -24,7 +24,7 @@ STATUSES = {"verified", "family", "hypothesis"}
 
 PERSON_KEYS = {"given", "surname", "marriedSurname", "sex", "father", "mother", "birth", "baptism",
                "death", "burial", "occupation", "residence", "summary", "notes", "status", "updated",
-               "hidden", "aka"}
+               "hidden", "aka", "parentsUncertain"}
 EVENT_KEYS = {"date", "dateQual", "place", "uncertain", "note", "cite"}
 CITE_KEYS = {"source", "where", "note"}
 OCC_KEYS = {"text", "date", "place", "cite", "uncertain"}
@@ -136,6 +136,8 @@ def validate(d):
                     check_cites(o.get("cite"), f"{w}.{key}[{i}]", sources)
         if "notes" in p and not (isinstance(p["notes"], list) and all(isinstance(n, str) for n in p["notes"])):
             err(f"{w}.notes: má být pole textů")
+        if "parentsUncertain" in p and (p["parentsUncertain"] is not True or not (p.get("father") or p.get("mother"))):
+            err(f"{w}.parentsUncertain: smí být jen true a jen u osoby s rodiči")
         if "status" in p and p["status"] not in STATUSES:
             err(f"{w}.status: „{p['status']}“ (povolené: {', '.join(sorted(STATUSES))})")
         check_date(p.get("updated"), f"{w}.updated")
@@ -368,6 +370,8 @@ def build_gedcom(d):
                 L.append(f"1 FAMS {famids[k]}")
         if p.get("father") or p.get("mother"):
             L.append(f"1 FAMC {famids[fam_key(p.get('father'), p.get('mother'))]}")
+            if p.get("parentsUncertain"):
+                ged_text(L, 2, "NOTE", "Napojení na rodiče je pravděpodobné, ale nepotvrzené.")
 
     for k, fr in fams.items():
         L.append(f"0 {famids[k]} FAM")

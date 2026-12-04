@@ -36,6 +36,7 @@
   .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
   .legend .tick::before { display: none; }
   .legend .tick b { color: var(--ok); }
+  .legend .dash { display: inline-block; width: 18px; border-top: 2px dashed var(--q); vertical-align: 3px; margin-right: 6px; }
 
   .toolbar { padding: 8px 14px; flex-shrink: 0; display: flex; gap: 8px; align-items: center; font: 13px system-ui, sans-serif; color: var(--muted); flex-wrap: wrap; }
   .toolbar button { font: 600 14px system-ui, sans-serif; width: 32px; height: 30px; border: 1px solid #d8ccb8; background: var(--paper); border-radius: 6px; cursor: pointer; color: var(--ink); }
@@ -61,6 +62,10 @@
   .parents > .node:last-child::after  { content: ""; position: absolute; left: 0; top: 0; bottom: 50%; border-left: 1.5px solid var(--line); }
   .parents > .node:only-child::after  { display: none; }
   .node.has-p > .card::after { content: ""; position: absolute; right: -19px; top: 50%; width: 18px; border-top: 1.5px solid var(--line); }
+  /* nepotvrzené napojení na rodiče: přerušovaná čára, předci nad ním jako „pravděpodobné pokračování“ */
+  .node.unsure > .card::after, .node.unsure > .parents > .node::before, .node.unsure > .parents > .node::after { border-style: dashed; border-color: var(--q); border-width: 2px; }
+  .card.hyp { background: #faf4ea; border-style: dashed; border-left-style: solid; border-color: #dcc7a4; border-left-color: color-mix(in srgb, var(--c, var(--unk)) 45%, #fff); }
+  .card.hyp .name::after { content: " ?"; color: var(--q); font-weight: 600; }
 
   /* sbalování větví: tlačítko +/− na pravém okraji karty */
   .node.collapsed > .parents { display: none; }
@@ -324,7 +329,7 @@
   const root = get(meta.root);
   if (!root) { document.getElementById('cv').textContent = `Chybí meta.root nebo osoba „${meta.root}“ neexistuje.`; return; }
   const LINES = Object.assign({ father: { label: 'otcova linie', color: '#3f5d4a' }, mother: { label: 'matčina linie', color: '#7a4a3a' } }, meta.lines || {});
-  const genOf = {}, lineOf = {};
+  const genOf = {}, lineOf = {}, hypOf = {};
   let maxGen = 0;
 
   // hodnota události: „15. 3. 1905 · Vračovice č. 3“ (místo šedě)
@@ -354,9 +359,10 @@
     }).join(' · ') + '</div>';
   };
 
-  const card = (p, gen, line, marr, hasP) => {
+  const card = (p, gen, line, marr, hasP, hyp) => {
     const cls = ['card'];
     if (gen === 0) cls.push('root');
+    if (hyp) cls.push('hyp');
     if (meta.newSince && p.updated && p.updated >= meta.newSince) cls.push('new');
     // vždy stejné pořadí: narození, úmrtí (s věkem), povolání, bydliště, sňatek
     // na kartě bez dlouhých vložek v závorkách (doslovné citace z matrik zůstanou v detailu)
@@ -386,18 +392,21 @@
       + '</div>';
   };
 
-  const node = (p, gen, line, marr, seen) => {
+  const node = (p, gen, line, marr, seen, hyp = false) => {
     if (seen.has(p.id) || gen > 40) return '';
     seen = new Set(seen).add(p.id);
     genOf[p.id] ??= gen; lineOf[p.id] ??= line;
+    if (hyp) hypOf[p.id] = true;
     maxGen = Math.max(maxGen, gen);
     const f = get(p.father), m = get(p.mother);
     const ps = [f, m].filter(Boolean);
     const u = (f && m) ? unionOf(f.id, m.id) : null;
-    const inner = ps.map((x, i) => node(x, gen + 1, gen === 0 ? (x === f ? 'father' : 'mother') : line, i === 0 ? marriageLine(u) : '', seen)).join('');
+    // parentsUncertain: rodiče (a všichni nad nimi) jsou jen pravděpodobné pokračování větve
+    const unsure = !!p.parentsUncertain;
+    const inner = ps.map((x, i) => node(x, gen + 1, gen === 0 ? (x === f ? 'father' : 'mother') : line, i === 0 ? marriageLine(u) : '', seen, hyp || unsure)).join('');
     // při otevření je vidět jen kořen (se sourozenci) a rodiče; vyšší generace jsou sbalené
-    const cls = ps.length ? (gen >= 1 ? ' has-p collapsed' : ' has-p') : '';
-    return `<div class="node${cls}">${card(p, gen, line, marr, ps.length > 0)}${ps.length ? `<div class="parents">${inner}</div>` : ''}</div>`;
+    const cls = (ps.length ? (gen >= 1 ? ' has-p collapsed' : ' has-p') : '') + (unsure && ps.length ? ' unsure' : '');
+    return `<div class="node${cls}">${card(p, gen, line, marr, ps.length > 0, hyp)}${ps.length ? `<div class="parents">${inner}</div>` : ''}</div>`;
   };
 
   const tree = node(root, 0, null, '', new Set());
@@ -458,6 +467,7 @@
   }).join('')
     + `<span style="--c: var(--q)">? = nejisté nebo neznámé</span>`
     + `<span class="tick"><b>✓</b> ověřeno z matrik</span>`
+    + (Object.values(P).some(p => p.parentsUncertain) ? `<span class="tick"><i class="dash"></i>pravděpodobné, nepotvrzené pokračování</span>` : '')
     + (meta.newSince ? `<span style="--c: var(--new)">zvýrazněno = doplněno od ${esc(fmtDate(meta.newSince))}</span>` : '');
 
   /* ---------- detail osoby ---------- */
@@ -502,7 +512,8 @@
       + sec('Životní data', rows(evRow('Narození', p.birth) + evRow('Křest', p.baptism)
           + evRow('Úmrtí', p.death, age ? ` <span class="age">(${age})</span>` : '') + evRow('Pohřeb', p.burial)))
       + sec('Povolání', rows(occ)) + sec('Bydliště', rows(res))
-      + sec('Rodiče', parents.map(link).join(' a '))
+      + sec('Rodiče', parents.length ? parents.map(link).join(' a ') + (p.parentsUncertain ? ` <div class="cite">Napojení na rodiče je pravděpodobné, ale nepotvrzené.</div>` : '') : '')
+      + (hypOf[p.id] ? `<p class="cite">Patří k pravděpodobnému, ale nepotvrzenému pokračování větve.</p>` : '')
       + sec('Partneři a děti', rows(fams))
       + sec('Sourozenci', sibs.map(link).join(', '))
       + sec('Poznámky', ul([...(p.summary ? [`<li>${md(p.summary)}</li>`] : []), ...(p.notes || []).map(n => `<li>${md(n)}</li>`)]))
