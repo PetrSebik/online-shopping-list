@@ -42,6 +42,8 @@
   .toolbar button { font: 600 14px system-ui, sans-serif; width: 32px; height: 30px; border: 1px solid #d8ccb8; background: var(--paper); border-radius: 6px; cursor: pointer; color: var(--ink); }
   .toolbar button.wide { width: auto; padding: 0 10px; font-weight: 500; }
   .toolbar button:hover { background: #f1eadd; }
+  .toolbar a.tlink { font: 500 14px system-ui, sans-serif; height: 30px; line-height: 28px; padding: 0 12px; border: 1px solid #c9a27a; background: #f6ead6; border-radius: 6px; color: var(--ink); text-decoration: none; white-space: nowrap; }
+  .toolbar a.tlink:hover { background: #efdcc0; }
   .toolbar input { font: 14px system-ui, sans-serif; height: 30px; border: 1px solid #d8ccb8; background: var(--paper); border-radius: 6px; padding: 0 10px; width: 180px; color: var(--ink); }
   .viewport {
     flex: 1; min-height: 0; margin: 0 14px 14px;
@@ -189,6 +191,7 @@
 
 <div class="toolbar">
   <div class="legend" id="legend"></div>
+  <a class="tlink" href="osa/index.html" title="Animovaný příběh rodu Šebíků na starých mapách">Časová osa Šebíků →</a>
   <span style="margin-left:auto" title="Táhněte myší pro posun · Ctrl + kolečko = zoom · klik na kartu = detail">ⓘ</span>
   <button id="zout" title="Oddálit">−</button><button id="zin" title="Přiblížit">+</button><button id="zreset" class="wide">100 %</button><button id="zfit" class="wide">Celý strom</button><button id="expall" class="wide" title="Rozbalit všechny větve">Rozbalit vše</button><button id="colall" class="wide" title="Sbalit zpět na rodiče">Sbalit</button>
   <input id="search" type="search" placeholder="Hledat osobu…" autocomplete="off">

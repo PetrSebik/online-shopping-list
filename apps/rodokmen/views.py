@@ -1,16 +1,25 @@
-from django.http import Http404, HttpResponse
+from pathlib import Path
+
+from django.http import FileResponse, Http404, HttpResponse
 
 from . import tree
 from .models import ShareLink, TreeVersion
+
+# Animated timeline page of the Šebík family (copied unchanged from the rodokmen project, folder osa/).
+OSA_DIR = Path(__file__).resolve().parent / "osa"
 
 EMPTY = """<!DOCTYPE html><html lang="cs"><meta charset="utf-8"><title>Rodokmen</title>
 <body style="font:16px system-ui;padding:40px">Rodokmen zatím není nahraný.</body></html>"""
 
 
-def _current_data(token):
+def _check_token(token):
     # No login: access is by knowing the secret link. Unknown or revoked token → 404.
     if not ShareLink.objects.filter(token=token).exists():
         raise Http404
+
+
+def _current_data(token):
+    _check_token(token)
     version = TreeVersion.current()
     return version.data if version else None
 
@@ -35,3 +44,19 @@ def gedcom_view(request, token):
     response = HttpResponse(tree.render_gedcom(data), content_type="text/plain; charset=utf-8")
     response["Content-Disposition"] = 'attachment; filename="rodokmen.ged"'
     return _private(response)
+
+
+def timeline_view(request, token):
+    _check_token(token)
+    return _private(HttpResponse((OSA_DIR / "index.html").read_text(encoding="utf-8")))
+
+
+def timeline_image_view(request, token, name):
+    _check_token(token)
+    # only plain file names that exist in osa/img – no paths
+    images = {p.name: p for p in (OSA_DIR / "img").glob("*.jpg")}
+    if name not in images:
+        raise Http404
+    response = _private(FileResponse(images[name].open("rb"), content_type="image/jpeg"))
+    response["Cache-Control"] = "private, max-age=86400"
+    return response
