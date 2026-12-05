@@ -65,6 +65,39 @@ class TreeViewTests(TestCase):
         self.assertEqual(self.client.get(url).status_code, 404)
 
 
+class TimelineViewTests(TestCase):
+    def setUp(self):
+        self.url = ShareLink.objects.create(note="test").get_absolute_url()
+
+    def test_timeline_page(self):
+        for path in ("osa/", "osa/index.html"):
+            r = self.client.get(self.url + path)
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r["X-Robots-Tag"], "noindex, nofollow")
+            self.assertContains(r, "Šebíkové z Hlubočep")
+
+    def test_timeline_image(self):
+        r = self.client.get(self.url + "osa/img/region_1vm.jpg")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Content-Type"], "image/jpeg")
+        r.close()
+
+    def test_unknown_image_is_404(self):
+        for name in ("nic.jpg", "..%2Findex.html", "index.html"):
+            self.assertEqual(self.client.get(self.url + "osa/img/" + name).status_code, 404)
+
+    def test_timeline_needs_valid_token(self):
+        base = f"/rodokmen/{uuid.uuid4()}/"
+        self.assertEqual(self.client.get(base + "osa/").status_code, 404)
+        self.assertEqual(self.client.get(base + "osa/img/region_1vm.jpg").status_code, 404)
+
+    def test_tree_under_file_name(self):
+        TreeVersion.objects.create(data=TREE)
+        r = self.client.get(self.url + "rodokmen.html")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "osa/index.html")
+
+
 class AdminUploadTests(TestCase):
     def setUp(self):
         user = get_user_model().objects.create_superuser("admin", "admin@example.com", "x")
