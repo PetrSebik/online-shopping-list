@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Šebíkové z Hlubočep · 1717–dnes</title>
+<style>
+  :root {
+    --ink: #2b2118;
+    --paper: #f3ead8;
+    --paper-2: #e9dcc0;
+    --accent: #9c3d24;
+    --accent-2: #c8772f;
+    --muted: #7a6a55;
+    --glass: rgba(28, 21, 14, .78);
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #17110b; color: var(--paper); font-family: var(--serif); }
+  body { overflow-x: hidden; }
+
+  /* ---------- mapa v pozadí ---------- */
+  #stage { position: fixed; inset: 0; overflow: hidden; background: #1d150e; }
+  .map { position: absolute; left: 0; top: 0; transform-origin: 0 0; opacity: 0;
+         transition: opacity 1.4s ease; will-change: transform, opacity; }
+  .map.on { opacity: 1; }
+  .map.soft img { -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent), linear-gradient(180deg, transparent, #000 9%, #000 91%, transparent);
+                  -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent), linear-gradient(180deg, transparent, #000 9%, #000 91%, transparent);
+                  mask-composite: intersect; }
+  .map img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none;
+             filter: sepia(.12) saturate(.95) contrast(1.02); }
+  #stage::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(ellipse at 62% 50%, rgba(0,0,0,0) 35%, rgba(15,10,5,.55) 100%),
+      linear-gradient(90deg, rgba(15,10,5,.72) 0%, rgba(15,10,5,.25) 38%, rgba(15,10,5,0) 55%); }
+
+  /* značky domů – velikost se drží konstantní přes --inv */
+  .pin { position: absolute; width: 0; height: 0; opacity: 0; transition: opacity .5s ease; }
+  .pin.on { opacity: 1; }
+  .pin .dot { position: absolute; left: 0; top: 0; transform: translate(-50%,-50%) scale(var(--inv,1));
+              width: 26px; height: 26px; border-radius: 50%; background: var(--accent);
+              border: 3px solid #fff6e4; box-shadow: 0 0 0 0 rgba(156,61,36,.7); animation: pulse 2.2s infinite; }
+  .pin.area .dot { width: 120px; height: 120px; background: rgba(156,61,36,.18); border: 2px dashed #fff6e4; animation: none; }
+  .pin.unsure .dot { background: transparent; border: 3px dashed #fff6e4; }
+  .pin .lbl { position: absolute; left: 0; top: 0; white-space: nowrap; transform-origin: 0 50%;
+              transform: translate(0,-50%) scale(var(--inv,1)) translate(22px,0);
+              font: 600 15px/1.1 var(--sans); color: #fff6e4; background: rgba(43,33,24,.85);
+              padding: 5px 9px; border-radius: 4px; letter-spacing: .02em; }
+  .pin.area .lbl { transform: translate(0,-50%) scale(var(--inv,1)) translate(70px,0); }
+  .pin.small .dot { width: 14px; height: 14px; border-width: 2px; animation: none; background: #5a4632; }
+
+
+  /* ---------- osoby (profilové rámečky) ---------- */
+  .person { position: absolute; width: 0; height: 0; opacity: 0; z-index: 3;
+            transition: opacity .3s ease; }
+  .person.on { opacity: 1; transition: opacity .7s ease; }
+  .person.on .av { animation: popin .7s cubic-bezier(.2,.8,.3,1.2); }
+  @keyframes popin { from { transform: translate(-50%, -34px) scale(.6); } }
+  .person.small.on .av { animation-name: popin-s; }
+  @keyframes popin-s { from { transform: translate(-50%, -23px) scale(.6); } }
+  .person.still .av { animation: none; }
+
+  /* rodinná větev: rodiče spojení čarou, od nich čára k dítěti */
+  .fam { position: absolute; width: 0; height: 0; z-index: 2; opacity: 0; transition: opacity .6s ease; }
+  .fam.on { opacity: 1; }
+  .fam .in { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--inv,1)); }
+  .fam svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
+  .fam path { fill: none; stroke: #fff6e4; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 2px rgba(0,0,0,.85)); }
+  .fam.unsure path { stroke-dasharray: 7 6; }
+  .fam .tx { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font: 700 12px/1 var(--sans); color: #2b2118;
+             background: #fff6e4; padding: 4px 8px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+  .person.small { z-index: 4; }
+
+  /* vztah mezi dvěma osobami (např. „syn?“) */
+  .rel { position: absolute; width: 0; height: 0; z-index: 3; opacity: 0; transition: opacity .6s ease; }
+  .rel.on { opacity: 1; }
+  .rel .in { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--inv,1)); }
+  .rel svg { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; }
+  .rel path { fill: none; stroke: #f0b35a; stroke-width: 3; stroke-dasharray: 7 7; stroke-linecap: round; filter: drop-shadow(0 1px 2px rgba(0,0,0,.8)); }
+  .rel .tx { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font: 700 13px/1.2 var(--sans); color: #2b2118;
+             background: #f0b35a; padding: 4px 9px; border-radius: 12px; box-shadow: 0 3px 10px rgba(0,0,0,.5); text-align: center; }
+  .rel .tx small { display: block; font-weight: 600; font-size: 10.5px; opacity: .8; }
+  .person .in { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--inv,1)); }
+  .person svg.tail { position: absolute; left: 0; top: 0; overflow: visible; width: 1px; height: 1px; }
+  .person svg.tail line { stroke: #fff6e4; stroke-width: 2.5; stroke-dasharray: 3 5; stroke-linecap: round; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); }
+  .person svg.tail circle { fill: #fff6e4; stroke: rgba(43,33,24,.8); stroke-width: 2; }
+  .person .av { position: absolute; transform: translate(-50%, -34px); text-align: center; width: 150px; }
+  .person .ph { width: 68px; height: 68px; margin: 0 auto; border-radius: 50%; overflow: hidden; border: 3px solid #fff6e4;
+                box-shadow: 0 6px 18px rgba(0,0,0,.55); background: #dfe6ee; }
+  .person .ph svg { display: block; width: 100%; height: 100%; }
+  .person.f .ph { background: #f1dfdc; }
+  .person.u .ph { background: #ebe5da; }
+  .person.u .nm { border-bottom: 3px solid #b5a996; }
+  .person .nm { display: inline-block; margin-top: 5px; font: 700 14px/1.15 var(--sans); color: #fff6e4; background: rgba(43,33,24,.88);
+                padding: 4px 8px 3px; border-radius: 4px; white-space: nowrap; }
+  .person .yr { display: table; margin: 2px auto 0; font: 600 11px/1.2 var(--sans); color: #f3e3c4; background: rgba(43,33,24,.7);
+                padding: 2px 6px; border-radius: 3px; white-space: nowrap; }
+  .person.m .nm { border-bottom: 3px solid #5f86b8; }
+  .person.f .nm { border-bottom: 3px solid #c76b7e; }
+  .person.small .ph { width: 46px; height: 46px; border-width: 2px; }
+  .person.small .av { transform: translate(-50%, -23px); }
+  .person.small .nm { font-size: 12px; }
+  .person.dead .ph { filter: grayscale(1) brightness(.85); }
+  .person.dead .nm::after { content: " †"; }
+
+  /* spojnice (svatba, stěhování) – kreslí se v souřadnicích mapy */
+  .links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 2; }
+  .links path { fill: none; stroke: #b8321f; stroke-width: calc(4px * var(--inv, 1)); stroke-linecap: round;
+                stroke-dasharray: 1; stroke-dashoffset: 1; filter: drop-shadow(0 1px 3px rgba(0,0,0,.8)); }
+  .links path.draw { animation: draw 1.4s ease-in-out forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .mark { position: absolute; width: 0; height: 0; z-index: 4; opacity: 0; transition: opacity .6s ease .9s; }
+  .mark.on { opacity: 1; }
+  .mark .in { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--inv,1)); }
+  .mark .ic { position: absolute; transform: translate(-50%,-50%); width: 34px; height: 34px; border-radius: 50%; background: #f0b35a;
+              border: 2px solid #fff6e4; display: grid; place-items: center; font-size: 18px; box-shadow: 0 3px 10px rgba(0,0,0,.6); }
+  .mark .tx { position: absolute; transform: translate(-50%, 24px); white-space: nowrap; font: 700 13px/1.2 var(--sans); color: #2b2118;
+              background: #f0b35a; padding: 4px 9px; border-radius: 4px; box-shadow: 0 3px 10px rgba(0,0,0,.5); }
+  .mark.move .ic { width: 16px; height: 16px; font-size: 0; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(200,119,47,.75); } 70% { box-shadow: 0 0 0 22px rgba(200,119,47,0); } 100% { box-shadow: 0 0 0 0 rgba(200,119,47,0); } }
+
+  /* ---------- HUD ---------- */
+  #topfade { position: fixed; top: 0; left: 0; right: 0; height: 190px; z-index: 5; pointer-events: none;
+             background: linear-gradient(180deg, rgba(23,17,11,.97) 0%, rgba(23,17,11,.85) 55%, rgba(23,17,11,0) 100%); }
+  #hud { position: fixed; top: 0; left: 0; right: 0; z-index: 6; pointer-events: none;
+         display: flex; justify-content: space-between; align-items: flex-start; padding: 18px 26px; }
+  #yearbox { pointer-events: none; }
+  #year { font-size: clamp(56px, 9vw, 112px); line-height: .9; font-weight: 700; letter-spacing: -.02em;
+          color: #fff3dc; text-shadow: 0 3px 24px rgba(0,0,0,.55); font-variant-numeric: lining-nums tabular-nums; }
+  #chapter { margin-top: 6px; font: 600 13px/1.3 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--accent-2); }
+  #stat { text-align: right; font: 13px/1.45 var(--sans); color: #e9dcc0; background: var(--glass);
+          padding: 10px 14px; border-radius: 8px; min-width: 230px; backdrop-filter: blur(4px); }
+  #stat b { font-size: 20px; color: #fff3dc; font-weight: 700; }
+  #stat .place { font-weight: 600; letter-spacing: .08em; text-transform: uppercase; font-size: 11px; color: var(--accent-2); }
+  #spark { display: block; margin-top: 6px; margin-left: auto; }
+
+  #gens { position: fixed; left: 26px; bottom: 20px; z-index: 5; display: flex; gap: 6px; align-items: flex-end; pointer-events: none; }
+  #gens .g { width: 30px; text-align: center; font: 600 10px/1.15 var(--sans); color: #a8987e; transition: color .5s; }
+  #gens .g i { display: block; width: 14px; height: 14px; margin: 0 auto 5px; border-radius: 50%; border: 2px solid #a8987e; transition: all .5s; }
+  #gens .g.past i { background: #a8987e; }
+  #gens .g.now { color: #fff3dc; }
+  #gens .g.now i { background: var(--accent-2); border-color: #fff3dc; transform: scale(1.35); }
+  #gens .cap { font: 600 10px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: #a8987e; margin: 0 8px 18px 0; }
+
+  #mapcap { position: fixed; right: 18px; bottom: 14px; z-index: 5; font: 11px/1.3 var(--sans); color: #d9cbb0;
+            background: rgba(20,14,9,.7); padding: 5px 9px; border-radius: 4px; max-width: 46vw; text-align: right; }
+
+  #progress { position: fixed; top: 0; left: 0; height: 3px; background: var(--accent-2); z-index: 6; width: 0; }
+
+
+  /* ---------- časová osa nahoře uprostřed ---------- */
+  #tl { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 7; height: 92px; overflow: hidden;
+        width: min(820px, calc(100vw - 620px)); --w: calc(min(820px, calc(100vw - 620px)) / 5);
+        -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); }
+  #tl .track { position: absolute; left: 50%; top: 0; height: 100%; transition: transform .8s cubic-bezier(.3,.7,.2,1); }
+  #tl .track::before { content: ""; position: absolute; left: 0; right: 0; top: 30px; height: 2px; background: rgba(255,243,220,.35); }
+  #tl .it { position: absolute; top: 0; width: var(--w); text-align: center; cursor: pointer; opacity: 0;
+            transition: opacity .6s ease, transform .6s ease; transform: scale(.85); }
+  #tl .it .y { font: 600 11px/1 var(--sans); color: #d9cbb0; letter-spacing: .05em; height: 18px; padding-top: 2px; }
+  #tl .it i { display: block; width: 12px; height: 12px; margin: 0 auto; border-radius: 50%; background: #2b2118; border: 2px solid #d9cbb0; }
+  #tl .it.ch i { border-radius: 2px; transform: rotate(45deg); background: #c8772f; }
+  #tl .it .k { margin-top: 8px; padding: 0 6px; font: 600 12.5px/1.2 var(--sans); color: #f3ead8; }
+  #tl .it.d2 { opacity: .35; }
+  #tl .it.d1 { opacity: .65; transform: scale(.92); }
+  #tl .it.d0 { opacity: 1; transform: scale(1.08); }
+  #tl .it.d0 i { background: #c8772f; border-color: #fff3dc; width: 16px; height: 16px; margin-top: -2px; box-shadow: 0 0 0 5px rgba(200,119,47,.3); }
+  #tl .it.d0 .k { color: #fff3dc; font-weight: 700; font-size: 14px; }
+  #tl .it.d0 .y { color: #f0b35a; }
+  #tl .it:hover { opacity: .9; }
+  @media (max-width: 1100px) { #tl { width: min(520px, calc(100vw - 440px)); --w: calc(min(520px, calc(100vw - 440px)) / 3); } #tl .it.d2 { opacity: 0; } }
+  @media (max-width: 760px) { #tl { display: none; } }
+
+  /* ---------- příběh (stránky) ---------- */
+  html, body { height: 100%; overflow: hidden; }
+  #story { position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+  .step { position: absolute; inset: 0; display: flex; align-items: center; padding: 110px 0 70px clamp(18px, 5vw, 70px);
+          visibility: hidden; transition: visibility 0s linear .3s; }
+  .step.active { visibility: visible; transition: none; pointer-events: auto; }
+  .card { max-width: 430px; max-height: 100%; overflow-y: auto; background: rgba(243,234,216,.96); color: var(--ink); border-radius: 6px;
+          padding: 22px 26px 18px; box-shadow: 0 18px 50px rgba(0,0,0,.45); opacity: 0; transform: translateY(40px);
+          transition: opacity .25s ease, transform .3s ease; border-left: 5px solid var(--accent); }
+  .step.prev .card { transform: translateY(-40px); }
+  .step.active .card { opacity: 1; transform: none; transition: opacity .6s ease .3s, transform .8s cubic-bezier(.2,.7,.2,1) .3s; }
+
+  /* ovládání */
+  #nav { position: fixed; right: 22px; top: 50%; transform: translateY(-50%); z-index: 7; display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  #nav button { width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255,243,220,.35); background: rgba(28,21,14,.75);
+                color: #fff3dc; font-size: 20px; cursor: pointer; backdrop-filter: blur(4px); transition: background .2s, opacity .2s; }
+  #nav button:hover { background: var(--accent); }
+  #nav a#home { width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255,243,220,.35); background: rgba(28,21,14,.75);
+                color: #fff3dc; font-size: 22px; line-height: 44px; text-align: center; text-decoration: none; backdrop-filter: blur(4px); margin-bottom: 14px; }
+  #nav a#home:hover { background: var(--accent); }
+  #nav button:disabled { opacity: .25; cursor: default; background: rgba(28,21,14,.75); }
+  #nav .count { font: 600 11px/1 var(--sans); color: #d9cbb0; letter-spacing: .06em; }
+  #mapcap { right: 80px; max-width: 36vw; }
+  .card .when { font: 700 13px/1 var(--sans); letter-spacing: .1em; color: var(--accent); text-transform: uppercase; }
+  .card h2 { margin: 8px 0 10px; font-size: 25px; line-height: 1.15; font-weight: 700; }
+  .card p { margin: 0 0 10px; font-size: 17px; line-height: 1.5; }
+  .card p.q { font-style: italic; color: #5a4632; border-left: 2px solid #cdbb98; padding-left: 10px; font-size: 16px; }
+  .card .src { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; font: 12px/1.3 var(--sans); color: var(--muted); }
+  .badge { display: inline-block; font: 600 11px/1 var(--sans); padding: 4px 7px; border-radius: 3px; letter-spacing: .03em; }
+  .b-m { background: #2f5d3e; color: #fff; }   /* matrika */
+  .b-n { background: #b8862a; color: #fff; }   /* nejisté */
+  .b-r { background: #3f5a85; color: #fff; }   /* rodina */
+  .b-o { background: #7a6a55; color: #fff; }   /* obec / kontext */
+  .card.chapter { max-width: 520px; background: rgba(28,21,14,.9); color: #f3ead8; border-left-color: var(--accent-2); }
+  .card.chapter .when { color: var(--accent-2); }
+  .card.chapter h2 { font-size: 38px; }
+  .card.chapter p { color: #e2d4b8; }
+  .card.title { max-width: 600px; background: transparent; box-shadow: none; border: 0; color: #fff3dc; padding: 0; opacity: 1; transform: none; }
+  .card.title h1 { font-size: clamp(46px, 7vw, 86px); line-height: .95; margin: 0 0 18px; text-shadow: 0 4px 30px rgba(0,0,0,.6); }
+  .card.title p { font-size: 20px; color: #eadcc0; text-shadow: 0 2px 12px rgba(0,0,0,.8); }
+  .card.title .hint { margin-top: 30px; font: 600 12px/1 var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--accent-2); animation: bob 2s infinite; }
+  @keyframes bob { 50% { transform: translateY(6px); } }
+  .credits { font: 12px/1.5 var(--sans); }
+  .credits a { color: var(--accent); }
+
+  @media (max-width: 760px) {
+    #stage::after { background: radial-gradient(ellipse at 50% 35%, rgba(0,0,0,0) 30%, rgba(15,10,5,.6) 100%); }
+    .step { align-items: flex-end; padding: 0 12px 80px; }
+    .card { max-height: 58vh; }
+    #nav { top: auto; bottom: 14px; right: 12px; transform: none; flex-direction: row; }
+    #mapcap { display: none; }
+    .card { max-width: none; }
+    #stat { min-width: 0; font-size: 11px; } #stat b { font-size: 16px; }
+    #gens { display: none; }
+    #mapcap { max-width: 70vw; bottom: 6px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .map { transition: opacity .6s ease; } .pin .dot { animation: none; } .card.title .hint { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<div id="stage"></div>
+
+<div id="topfade"></div>
+<div id="hud">
+  <div id="yearbox"><div id="year">1717</div><div id="chapter"></div></div>
+  <div id="stat"></div>
+</div>
+<div id="tl"><div class="track"></div></div>
+<div id="gens"></div>
+<div id="mapcap"></div>
+
+<main id="story"></main>
+<nav id="nav"><a id="home" href="../rodokmen.html" title="Zpět na rodokmen">⌂</a><button id="up" title="Zpět (↑)">↑</button><span class="count" id="count"></span><button id="down" title="Dál (↓)">↓</button></nav>
+
+<script>
+/* =====================================================================
+   PODKLADY – mapy, statistiky a události. Upravuj hlavně tady.
+   Souřadnice bodů jsou v pixelech daného obrázku.
+   ===================================================================== */
+const MAPS = {
+  vm1765: { src: "img/praha_1vm.jpg", w: 1286, h: 1550, soft: true,
+            cap: "I. vojenské mapování 1764–1768, list 107 · © Österreichisches Staatsarchiv / Kriegsarchiv, přes geolab.cz" },
+  k1840:  { src: "img/hlubocepy_1840.jpg", w: 2500, h: 1719,
+            cap: "Stabilní katastr 1840–42, císařský povinný otisk – jádro Hlubočep · © ČÚZK / IPR Praha" },
+  k1840z: { src: "img/hlubocepy_zlichov_1840.jpg", w: 2000, h: 2000, soft: true,
+            cap: "Stabilní katastr 1840–42 – Hlubočepy a Zlíchov · © ČÚZK / IPR Praha" },
+  region: { src: "img/region_1vm.jpg", w: 2814, h: 1110, soft: true,
+            cap: "Praha a okolí na I. vojenském mapování 1764–1768, listy 107 a 108 · © ÖStA / Kriegsarchiv, přes geolab.cz" },
+  cechy:  { src: "img/cechy_1941.jpg", w: 2400, h: 1512, soft: true,
+            cap: "Příruční školní mapa Protektorátu Čechy a Morava 1:900 000, kolem 1941 (Fr. Štůla, M. Semík; V. Neubert a synové) · Ústřední archiv zeměměřictví a katastru" },
+  mesto:  { src: "img/usti_mesto_dnes.jpg", w: 1641, h: 892, soft: true,
+            cap: "Ústí nad Labem dnes · © Seznam.cz, a.s., © přispěvatelé OpenStreetMap (Mapy.cz)" },
+  dnes:   { src: "img/usti_dnes.jpg", w: 1259, h: 764, soft: true,
+            cap: "Ústecko dnes · © Seznam.cz, a.s., © přispěvatelé OpenStreetMap (Mapy.cz)" },
+  usti:   { src: "img/usti_1vm.jpg", w: 1600, h: 1328,
+            cap: "Ústí nad Labem (Aussig) na I. vojenském mapování 1764–1768, list 26 · © ÖStA / Kriegsarchiv, přes geolab.cz" },
+};
+
+// body na mapách (id → mapa, x, y, popisek, typ)
+const PINS = {
+  ves1765:  { map: "vm1765", x: 410,  y: 1190, label: "Hlubočepy", type: "area" },
+  smichov:  { map: "vm1765", x: 800,  y: 350,  label: "Smíchov – fara" },
+  zlich1765:{ map: "vm1765", x: 560,  y: 985,  label: "Zlíchov" },
+  cp6:      { map: "k1840",  x: 985,  y: 832,  label: "čp. 6" },
+  cp20:     { map: "k1840",  x: 2015, y: 682,  label: "čp. 20 (?)", type: "unsure" },
+  cp22:     { map: "k1840",  x: 1414, y: 1361, label: "čp. 22" },
+  ves1840:  { map: "k1840",  x: 1000, y: 820,  label: "čp. 31 / 32 – kde přesně, zatím nevíme", type: "area" },
+  lomy:     { map: "k1840z", x: 870,  y: 1290, label: "údolí s vápencovými lomy", type: "area" },
+  hlub1840z:{ map: "k1840z", x: 560,  y: 1090, label: "Hlubočepy" },
+  zlichov:  { map: "k1840z", x: 1365, y: 560,  label: "Zlíchov", type: "area" },
+  kostel:   { map: "k1840z", x: 1340, y: 760,  label: "kostel sv. Filipa a Jakuba" },
+  r_hlub:   { map: "region", x: 450,  y: 1010, label: "Hlubočepy" },
+  r_smichov:{ map: "region", x: 675,  y: 666,  label: "Smíchov", type: "small" },
+  r_praha:  { map: "region", x: 792,  y: 546,  label: "Praha", type: "small" },
+  r_chvaly: { map: "region", x: 1899, y: 430,  label: "Chvaly" },
+  r_sestaj: { map: "region", x: 2529, y: 498,  label: "Šestajovice" },
+  r_sarka:  { map: "region", x: 440,  y: 330,  label: "Šárka" },
+  c_usti:   { map: "cechy",  x: 746,  y: 316,  label: "Ústí nad Labem" },
+  c_praha:  { map: "cechy",  x: 856,  y: 622,  label: "Praha – Hlubočepy" },
+  c_vm:     { map: "cechy",  x: 1404, y: 672,  label: "Vysoké Mýto" },
+  c_lovosice:{ map: "cechy", x: 748,  y: 390,  label: "Lovosice" },
+  d_usti:   { map: "dnes",   x: 688,  y: 185,  label: "Ústí nad Labem" },
+  m_usti:   { map: "mesto",  x: 825,  y: 455,  label: "Ústí nad Labem" },
+  d_lov:    { map: "dnes",   x: 682,  y: 518,  label: "Lovosice" },
+  aussig:   { map: "usti",   x: 775,  y: 576,  label: "Ústí nad Labem", type: "area" },
+};
+
+// počty domů / obyvatel (samotná ves Hlubočepy; 1950 celé k. ú.)
+const STATS = {
+  hlub: { name: "Hlubočepy", pts: [
+    [1788, 29, null, "čísel domů"], [1843, 42, 235], [1869, 54, 664], [1880, 71, 955], [1890, 81, 1360],
+    [1900, 97, 1687], [1910, 100, 1902], [1921, 113, 2038], [1930, 185, 2710], [1950, 460, 4728] ] },
+  zlich: { name: "Zlíchov", pts: [
+    [1843, 26, 130], [1869, 36, 722], [1880, 54, 1216], [1890, 64, 1651], [1900, 68, 1988],
+    [1910, 65, 2116], [1921, 77, 1874], [1930, 84, 1785] ] },
+  usti: { name: "Ústí nad Labem", pts: [
+    [1930, 6666, 43793], [1950, 7454, 56920], [1961, 6898, 65058], [1970, 7074, 72876], [1980, 7109, 88447],
+    [1991, 7003, 100002], [2001, 7296, 95436], [2011, 8348, 93000], [2021, 8554, 89713] ] },
+};
+
+// osoby pro profilové rámečky: jméno, pohlaví (m/f), řádek pod jménem
+const PERSONS = {
+  vaclav1:   { name: "Václav Šebík",        sex: "m", yr: "† před 1738" },
+  magdalena: { name: "Magdalena",           sex: "f", yr: "jeho žena" },
+  annac:     { name: "Anna Cecílie",        sex: "f", yr: "dcera Václava · * 1717" },
+  ondrej:    { name: "Ondřej Šebík",        sex: "m", yr: "syn Václava (?) · * kolem 1700" },
+  dorota:    { name: "Dorota Veselková (?)", sex: "f", yr: "manželka Ondřeje" },
+  jakub:     { name: "Jakub Šebík",         sex: "m", yr: "syn Ondřeje · 1737–1792" },
+  annaS:     { name: "Anna ze Šestajovic",  sex: "f", yr: "Jakubova žena · † 1805 (?)" },
+  matej:     { name: "Matěj Šebík",         sex: "m", yr: "syn Jakuba (?) · * kolem 1768" },
+  volikova:  { name: "Anna Volíková",       sex: "f", yr: "z Chval · 1773–1851" },
+  matyas:    { name: "Matyáš Šebík",        sex: "m", yr: "syn Matěje · 1797–1847" },
+  barbara:   { name: "Barbara Šmelická",    sex: "f", yr: "1. manželka · † 1825" },
+  ludmila:   { name: "Ludmila Lišková",     sex: "f", yr: "2. manželka" },
+  josef:     { name: "Josef Šebík",         sex: "m", yr: "syn Matyáše · 1831–1896" },
+  katerina:  { name: "Kateřina Berauská",   sex: "f", yr: "ze Šárky · * kolem 1830" },
+  matej2:    { name: "Matěj Šebík",         sex: "m", yr: "syn Josefa · * 1867" },
+  aloisie:   { name: "Aloisie Šolcová",     sex: "f", yr: "ze Zlíchova · * 1875" },
+  karel:     { name: "Karel Šebík",         sex: "m", yr: "syn Matěje · 1895–1946" },
+  annaM:     { name: "Anna Johanna Marková", sex: "f", yr: "z Hlubočep čp. 38 · * 1897" },
+  karelF:    { name: "Karel Šebík",         sex: "m", yr: "syn Karla · fotograf · 1922–1981" },
+  vaclav2:   { name: "Václav Šebík",        sex: "m", yr: "syn Karla · * 1924" },
+  ruzena:    { name: "Růžena Drbalová",     sex: "f", yr: "z Vysokého Mýta · * 1932" },
+  vaclav3:   { name: "Václav Šebík",        sex: "m", yr: "syn Václava · * 1960" },
+  hana:      { name: "Hana Mesnerová",      sex: "f", yr: "provd. Šebíková · * 1969" },
+  martin:    { name: "Martin Šebík",        sex: "m", yr: "syn Václava · * 1992" },
+  petr:      { name: "Petr Šebík",          sex: "m", yr: "syn Václava · * 1996" },
+  jana:      { name: "Jana Mariánková",     sex: "f", yr: "z Lovosic" },
+  dite:      { name: "první dítě",          sex: "u", yr: "2027 · syn, nebo dcera?" },
+};
+
+const GENS = ["Václav", "Ondřej", "Jakub", "Matěj", "Matyáš", "Josef", "Matěj", "Karel", "Václav", "Václav", "Petr", "?"];
+
+/* Události. v = jistota: m = matrika, n = nejisté/pravděpodobné, r = od rodiny, o = obec/kontext
+   view: [mapa, x, y, zoom]; pins: id bodů; stat: řada pro panel vpravo */
+const STEPS = [
+  {k: "Úvod",  kind: "title", year: 1717, view: ["vm1765", 640, 760, 1], stat: "hlub",
+    h: "Šebíkové z Hlubočep",
+    t: ["Jedenáct generací jednoho rodu, od první zmínky v roce 1717 až po dnešek. Z jezuitské vsi u Prahy přes lomy a sklárny na Zlíchově až do Ústí nad Labem."] },
+
+  {k: "Jezuitská ves",  kind: "chapter", ch: "I. Jezuitská ves", year: 1700, view: ["vm1765", 470, 1120, 1.4], stat: "hlub", pins: ["ves1765"],
+    h: "1700–1773",
+    t: ["Hlubočepy na začátku 18. století téměř neexistují: podle tradice tu v roce 1717 stála jen dvě stavení a pět zbořenišť. Ves tehdy kupuje jezuitský konvikt sv. Bartoloměje v Praze. Šebíkové jsou jeho poddaní."] },
+
+  {k: "První zmínka",  year: 1717, gen: 1, view: ["vm1765", [330, 180, 980, 1250]], stat: "hlub", pins: ["ves1765", "smichov"], v: "m",
+    people: [["vaclav1", 420, 1180, -80, -150], ["magdalena", 420, 1180, 80, -150], ["annac", 800, 350, 120, 60, "small"]],
+    links: [[420, 1180, 800, 350]], marks: [[800, 350, "✝", "křest 5. 4. 1717"]],
+    when: "5. dubna 1717", h: "První Šebík z Hlubočep",
+    t: ["Václav Šebík a jeho žena Magdalena žijí v Hlubočepích. Hlubočepy nemají vlastní kostel, a tak dcerku Annu Cecílii nesou ke křtu na faru na Smíchově, asi hodinu cesty podél Vltavy.",
+        "Je to nejstarší dochovaný zápis o Šebíkovi z Hlubočep. Kmotrem je snad Jan Šebík, ve vsi tedy už žije víc Šebíků."],
+    q: "„P. Wenceslaus Schöbig ex Hluboczep, M. Magdalena“",
+    src: "Matrika Smíchov SM N1O1Z1, pag. 19" },
+
+  {k: "Otec a syn?",  year: 1720, gen: 2, view: ["vm1765", 430, 1180, 2.3], stat: "hlub", pins: ["ves1765"], v: "n",
+    people: [["vaclav1", 420, 1180, -150, -120], ["ondrej", 420, 1180, 150, -120]],
+    rels: [[420, 1180, -150, -120, 150, -120, "otec a syn?", "pravděpodobně, ale nedoloženo"]],
+    when: "kolem roku 1720", h: "Otec a syn?",
+    t: ["Další Šebík v Hlubočepích je Ondřej, narozený kolem roku 1700. Nejspíš je to Václavův syn: ve vsi tehdy stálo jen pár stavení a Václav je jediný Šebík, o jehož rodině kolem roku 1717 víme.",
+        "Jistě to ale nevíme. Ondřejův křest se zatím nenašel. Otcem mohl být i Jan Šebík, kmotr z roku 1717."],
+    src: "odvozeno z matrik Smíchov 1716–1738" },
+
+  {k: "Ondřej si bere Dorotu",  year: 1724, gen: 2, view: ["vm1765", [330, 180, 980, 1250]], stat: "hlub", pins: ["ves1765", "smichov"], v: "m",
+    people: [["ondrej", 800, 350, 150, 20], ["dorota", 800, 350, 150, 160]],
+    links: [[420, 1180, 800, 350]], marks: [[800, 350, "💍", "svatba 6. 2. 1724"]],
+    when: "6. února 1724", h: "Ondřej si bere Dorotu",
+    t: ["Na Smíchově se žení Ondřej Šebík s pannou Dorotou Veselkovou (?). Oba jsou zapsaní jako poddaní konviktu sv. Bartoloměje, svědkem je hlubočepský rychtář Josef Procházka.",
+        "Ondřej se narodil kolem roku 1700. Že byl synem Václava, je pravděpodobné, ale nedoložené."],
+    src: "Matrika Smíchov SM N1O1Z1, oddaní fol. 15", v2: "n" },
+
+  {k: "Narodil se Jakub",  year: 1737, gen: 3, view: ["vm1765", 430, 1180, 2.3], stat: "hlub", pins: ["ves1765"], v: "m",
+    people: [["ondrej", 420, 1180, -120, -215], ["dorota", 420, 1180, 120, -215], ["jakub", 420, 1180, 0, -95, "small"]],
+    fam: [[420, 1180, [-120, -215], [120, -215], [[0, -95]], "syn"]],
+    when: "1724–1749", h: "Jedenáct dětí",
+    t: ["Ondřej a Dorota mají v Hlubočepích nejméně jedenáct dětí. Sedmé z nich, Jakub, je pokřtěno 25. července 1737.",
+        "Kateřina, Václav, Vavřinec, Marina, Dorota, Vojtěch, Jakub, Dorota, Jan, Jiří a Anna."],
+    q: "„Baptizatus Jacobus, Pr. Andreas Schöbik ex Hlubočep, M. Dorothea uxor“",
+    src: "Matrika Smíchov SM N1O1Z1, pag. 149" },
+
+  {k: "Jakub si bere Annu",  year: 1761, gen: 3, view: ["region", [380, 330, 2640, 1060]], stat: "hlub", pins: ["r_hlub", "r_praha", "r_sestaj"], v: "m", v2: "n",
+    people: [["jakub", 450, 1010, -20, -150], ["annaS", 2529, 498, 0, -140]],
+    links: [[2529, 498, 450, 1010]], marks: [[450, 1010, "💍", "svatba asi 1761"]],
+    when: "kolem roku 1761", h: "Jakub a Anna ze Šestajovic",
+    t: ["Jakub, syn Ondřeje, si bere Annu ze Šestajovic, vsi za Chvaly. Kdy a kde se vzali, zatím nevíme. Jejich první dítě je pokřtěno na Smíchově v roce 1762.",
+        "Šestajovice spadaly do chvalské farnosti. Chvaly patřily stejně jako Hlubočepy jezuitskému konviktu, a tak se mezi oběma statky lidé stěhovali i ženili."],
+    src: "Matrika Smíchov SM N2O2Z2 – křty dětí 1762–1774" },
+
+  {k: "Jakub v čp. 6",  year: 1767, gen: 3, view: ["k1840", 985, 832, 2.4], stat: "hlub", pins: ["cp6"], v: "m",
+    people: [["jakub", 985, 832, -90, -150], ["annaS", 985, 832, 70, -150]],
+    when: "1762–1778", h: "Jakub, topič konviktu – čp. 6",
+    t: ["Jakub je „calefactor“, topič v hlubočepském konviktu. S manželkou Annou ze Šestajovic má sedm dětí. Anna je ve vsi oblíbenou kmotrou.",
+        "Ves je tehdy malá. Na první velkou mapu Čech ji v letech 1764–1768 zakreslují rakouští vojenští kartografové: asi 15 až 20 stavení u cesty a potoka, další rozházená po údolí.",
+        "V roce 1774 je u křtu dcery poprvé uvedeno číslo domu: Hlubočepy čp. 6. Na mapě z roku 1840 je to jeden z řady malých domků u cesty pod návsí."],
+    q: "„Ex Hluboczep N. 6“",
+    src: "Matrika Smíchov SM N2O2Z2 · čp. podle indikační skici 1840" },
+
+  {k: "Konec jezuitů",  year: 1773, gen: 3, view: ["vm1765", [300, 620, 1000, 1260]], stat: "hlub", pins: ["ves1765"], v: "o",
+    people: [["jakub", 420, 1180, -90, -150], ["annaS", 420, 1180, 70, -150]],
+    when: "1773", h: "Konec jezuitů",
+    t: ["Papež ruší jezuitský řád a Hlubočepy připadají studijnímu fondu. O osm let později, v roce 1781, ruší Josef II. nevolnictví. Poddaní se od té doby smějí stěhovat a ženit bez svolení vrchnosti."] },
+
+  {k: "Chalupníci",  kind: "chapter", ch: "II. Chalupníci", year: 1788, view: ["k1840", 1150, 900, 1.05], stat: "hlub", pins: ["cp6"],
+    people: [["jakub", 985, 832, -90, -150], ["annaS", 985, 832, 70, -150]],
+    h: "1773–1847",
+    t: ["V roce 1788 má Hlubočepy 29 popisných čísel. Šebíkové jsou drobní chalupníci a nádeníci a jejich domy nesou čísla, která najdeme i na mapě stabilního katastru z roku 1840."] },
+
+  {k: "Jakub umírá",  year: 1792, gen: 3, view: ["k1840", 1900, 720, 2.3], stat: "hlub", pins: ["cp20"], v: "m",
+    people: [["jakub", 2015, 682, -40, -150, "dead"]],
+    when: "22. ledna 1792", h: "Jakub umírá v čp. 20",
+    t: ["Jakub Šebík, chalupník, umírá v Hlubočepích čp. 20 ve věku 55 let.",
+        "Poloha čp. 20 na mapě je nejistá, číslo na indikační skice je vybledlé."],
+    q: "„Jakub Ssebjk, chalupník“",
+    src: "Matrika Hlubočepy ZL N1O1Z1, zemřelí pag. 8", v2: "n" },
+
+  {k: "Otec a syn?",  year: 1792, gen: 4, view: ["vm1765", 430, 1180, 2.3], stat: "hlub", pins: ["ves1765"], v: "n",
+    people: [["jakub", 420, 1180, -150, -120, "dead"], ["matej", 420, 1180, 150, -120]],
+    rels: [[420, 1180, -150, -120, 150, -120, "otec a syn?", "pravděpodobně, písemný zápis nemáme"]],
+    when: "1792", h: "Jakub a Matěj: otec a syn?",
+    t: ["Matěj Šebík je nejspíš Jakubův syn. Tři měsíce po Jakubově smrti se žení jako „obyvatel hlubočepský“ a usadí se v Hlubočepích. Vdova Anna Šebíková, nejspíš Jakubova žena, pak v roce 1805 umírá právě v Matějově domě čp. 22.",
+        "Písemný zápis, který by to potvrdil, ale nemáme. Podle oddací matriky je Matěj „zrozený Chwalský“ a mezi dětmi, které Jakub s Annou křtili na Smíchově v letech 1762–1774, není. Nenašel se ani v chvalských křtech 1752–1775. Potvrdit by to mohl převod chalupy z Jakuba na Matěje v hlubočepských pozemkových knihách."],
+    src: "matriky Smíchov, Chvaly a Hlubočepy · pozemkové knihy zatím neprošlé" },
+
+  {k: "Matěj si bere Annu",  year: 1792, gen: 4, view: ["region", [380, 330, 2000, 1060]], stat: "hlub", pins: ["r_hlub", "r_praha", "r_chvaly"], v: "m",
+    people: [["matej", 1899, 430, -85, -140], ["volikova", 1899, 430, 85, -140]],
+    links: [[1899, 430, 450, 1010]], marks: [[1899, 430, "💍", "svatba 1. 5. 1792"], [450, 1010, "", "nový domov"]],
+    when: "1. května 1792", h: "Matěj se žení v Chvalech",
+    t: ["Tři měsíce po Jakubově smrti se v kostele sv. Ludmily v Chvalech žení Matěj Šebík (24 let) s Annou Volíkovou (19 let), dcerou chalupníka z Chval. Svědkem je chvalský mlynář Josef Blaha, možná příbuzný: v roce 1738 si chvalský Josef Blaha vzal Annu, dceru Václava Šebíka z Hlubočep.",
+        "Matěj se v Chvalech narodil, ale v matrice je zapsán jako „obyvatel hlubočepský“. Novomanželé odcházejí do Hlubočep. Matěj je nejspíš Jakubův syn, ale v matrikách to doložené není."],
+    q: "„Matěg Ssebik, obywatel Hlubočepský, zrozený Chwalský“",
+    src: "Matrika Chvaly CHV O2, pag. 3", v2: "n" },
+
+  {k: "Narodil se Matyáš",  year: 1797, gen: 5, view: ["k1840", 1414, 1361, 2.4], stat: "hlub", pins: ["cp22"], v: "m",
+    people: [["matej", 1414, 1361, -120, -215], ["volikova", 1414, 1361, 120, -215], ["matyas", 1414, 1361, 0, -95, "small"]],
+    fam: [[1414, 1361, [-120, -215], [120, -215], [[0, -95]], "syn"]],
+    when: "10. listopadu 1797", h: "Čp. 22 – dům Matěje zahradníka",
+    t: ["V čp. 22 se Matějovi a Anně narodil syn Matěj (Matyáš). Otec je zapsán jako zahradník, později jako chalupník.",
+        "Dům čp. 22 stojí na mapě z roku 1840 jihovýchodně od panského dvora. Vedle leží zahrada, kterou indikační skica označuje „No 22“."],
+    q: "„Mateg Ssebek“",
+    src: "Matrika Hlubočepy ZL N1O1Z1, pag. 43 · indikační skica 1840" },
+
+  {k: "Pět synů",  year: 1805, gen: 5, view: ["k1840", 1414, 1361, 2.0], stat: "hlub", pins: ["cp22"], v: "m",
+    people: [["matej", 1414, 1361, -120, -215], ["volikova", 1414, 1361, 120, -215], ["matyas", 1414, 1361, 0, -95, "small"], ["annaS", 1414, 1361, 190, 40, "dead"]],
+    fam: [[1414, 1361, [-120, -215], [120, -215], [[0, -95]], "syn"]],
+    when: "1794–1805", h: "Pět synů v čp. 22",
+    t: ["Matěj a Anna mají pět synů: Jana Křtitele, Tomáše, Matěje, Jana Nepomuka a Františka. Jan Nepomuk umírá jako batole, František ve dvou letech.",
+        "V březnu 1805 umírá v čp. 22 Anna Šebíková, šedesátiletá vdova, nejspíš Jakubova žena. Dožila u syna."],
+    src: "Matrika Hlubočepy ZL N2O2Z2" },
+
+  {k: "Matyáš si bere Barbaru",  year: 1824, gen: 5, view: ["k1840", 1000, 820, 1.9], stat: "hlub", pins: ["ves1840"], v: "m",
+    people: [["matyas", 1000, 820, -120, -190], ["barbara", 1000, 820, 120, -190]],
+    when: "25. července 1824", h: "Voják Matyáš a čp. 32",
+    t: ["Matyáš slouží jako voják c. k. 28. pěšího pluku. Se svolením plukovního velitelství si v čp. 32 bere Barbaru Šmelickou, dceru obecního pastýře. Dcerka Anna i Barbara umírají během roku 1825.",
+        "Číslo 32 na indikační skice zatím nenacházím, proto je poloha na mapě jen přibližná."],
+    src: "Matrika Hlubočepy ZL N2O2Z2, str. 441" },
+
+  {k: "Narodil se Josef",  year: 1831, gen: 6, view: ["k1840", 1000, 820, 1.7], stat: "hlub", pins: ["ves1840"], v: "m",
+    people: [["matyas", 1000, 820, -120, -215], ["ludmila", 1000, 820, 120, -215], ["josef", 1000, 820, 0, -95, "small"]],
+    fam: [[1000, 820, [-120, -215], [120, -215], [[0, -95]], "syn"]],
+    when: "3. ledna 1831", h: "Narodil se Josef",
+    t: ["Z druhého manželství Matyáše s Ludmilou Liškovou se v čp. 32 narodil syn Josef. Otec je pořád zapsaný jako voják pluku barona Kutschery."],
+    src: "Matrika Hlubočepy ZL N3, fol. 27" },
+
+  {k: "42 domů",  year: 1843, gen: 6, view: ["k1840", 1150, 900, 1.0], stat: "hlub", pins: ["ves1840"], v: "o",
+    people: [["matyas", 1000, 820, -120, -215], ["ludmila", 1000, 820, 120, -215], ["josef", 1000, 820, 0, -95, "small"]],
+    fam: [[1000, 820, [-120, -215], [120, -215], [[0, -95]], "syn"]],
+    when: "1840–1843", h: "42 domů, 235 lidí",
+    t: ["Vzniká mapa stabilního katastru, na které je každý dům i zahrada. Hlubočepy mají 42 domů a 235 obyvatel, sousední Zlíchov 26 domů a 130 obyvatel. Všichni se tu znají jménem."],
+    src: "Sommer, Topographie Bd. 13 (1845), s. 199" },
+
+  {k: "Matyáš umírá v lomu",  year: 1847, gen: 5, view: ["k1840z", 860, 1250, 1.8], stat: "hlub", pins: ["lomy"], v: "m",
+    people: [["matyas", 870, 1290, 0, -170, "dead"]],
+    when: "2. srpna 1847", h: "Smrt v lomu",
+    t: ["Matyáš Šebík, lamač kamene, umírá v padesáti letech po úrazu ve vápencovém lomu. Zemřel náhle a nestihl přijmout svátosti."],
+    q: "„in Folge einer im Kalksteinbruche erlittenen Zerschmetterung des Schädels“",
+    src: "Matrika Hlubočepy ZL Z4, srpen 1847" },
+
+  {k: "Anna umírá",  year: 1851, gen: 6, view: ["k1840", 1414, 1361, 2.2], stat: "hlub", pins: ["cp22"], v: "m",
+    people: [["volikova", 1414, 1361, -60, -170, "dead"], ["josef", 1414, 1361, 130, -90, "small"]],
+    when: "25. ledna 1851", h: "Anna umírá v čp. 22",
+    t: ["Anna Šebíková, rozená Volíková z Chval, umírá jako vdova v domě čp. 22, kde žila přes půl století."],
+    src: "Matrika Hlubočepy" },
+
+  {k: "Lomy a továrny",  kind: "chapter", ch: "III. Lomy, železnice, továrny", year: 1862, view: ["k1840z", [460, 380, 1520, 1160]], stat: "zlich", pins: ["hlub1840z", "zlichov"],
+    people: [["josef", 560, 1090, 0, -170]],
+    h: "1847–1922",
+    t: ["Za jednu generaci se tichá ves změní v průmyslové předměstí. Údolím vedou dvě železnice, kolem rostou lomy, vápenky, sklárna a lihovar. Za 60 let se počet obyvatel zvýší osminásobně."] },
+
+  {k: "Josef si bere Kateřinu",  year: 1862, gen: 6, view: ["region", [380, 200, 760, 1060]], stat: "hlub", pins: ["r_hlub", "r_sarka", "r_praha"], v: "m",
+    people: [["josef", 450, 1010, 150, -80], ["katerina", 440, 330, 150, 40]],
+    links: [[440, 330, 450, 1010]], marks: [[450, 1010, "💍", "svatba 24. 11. 1862"]],
+    when: "24. listopadu 1862", h: "Josef a Kateřina ze Šárky",
+    t: ["Vysloužilý voják a chalupník Josef Šebík (31) si bere Kateřinu Berauskou (32) ze Šárky. Ke sňatku potřeboval povolení okresního úřadu na Smíchově."],
+    src: "Matrika Hlubočepy ZL O4, str. 46" },
+
+  {k: "Narodil se Matěj",  year: 1867, gen: 7, view: ["k1840", 1000, 820, 1.9], stat: "hlub", pins: ["ves1840"], v: "m",
+    people: [["josef", 1000, 820, -120, -215], ["katerina", 1000, 820, 120, -215], ["matej2", 1000, 820, 0, -95, "small"]],
+    fam: [[1000, 820, [-120, -215], [120, -215], [[0, -95]], "syn"]],
+    when: "30. ledna 1867", h: "Matěj, čtvrtá generace v čp. 32",
+    t: ["V čp. 32 se narodil Matěj. Otec Josef je nádeník. O dva roky později přichází bratr Antonín, který zřejmě umírá v dětství."],
+    src: "Matrika Hlubočepy ZL N5, sken 163" },
+
+  {k: "Železnice",  year: 1873, gen: 7, view: ["k1840z", 560, 1090, 2.2], stat: "hlub", pins: ["hlub1840z"], v: "o",
+    people: [["josef", 560, 1090, -120, -215], ["katerina", 560, 1090, 120, -215], ["matej2", 560, 1090, 0, -95, "small"]],
+    fam: [[560, 1090, [-120, -215], [120, -215], [[0, -95]], "syn"]],
+    when: "1870–1873", h: "Přijíždí železnice",
+    t: ["Údolím se stavějí Buštěhradská dráha a trať do Duchcova s dvěma viadukty. Hlubočepy se z ničeho nic ocitají na hlavní trase uhlí z Kladna a severu do Prahy."] },
+
+  {k: "Zlíchov roste",  year: 1880, gen: 7, view: ["k1840z", [260, 380, 1520, 1160]], stat: "zlich", pins: ["zlichov", "hlub1840z"], v: "o",
+    people: [["josef", 560, 1090, -120, -215], ["katerina", 560, 1090, 120, -215], ["matej2", 560, 1090, 0, -95, "small"]],
+    fam: [[560, 1090, [-120, -215], [120, -215], [[0, -95]], "syn"]],
+    when: "1878–1880", h: "Zlíchov se mění",
+    t: ["Na Zlíchově vznikají Inwaldova sklárna a lihovar. Za pouhých jedenáct let (1869–1880) vyroste Zlíchov ze 722 na 1 216 obyvatel. Dělníci se tísní v nových patrových domech, na jeden dům připadá kolem dvaceti lidí."] },
+
+  {k: "Matěj si bere Aloisii",  year: 1893, gen: 7, view: ["k1840z", [460, 380, 1520, 1160]], stat: "zlich", pins: ["hlub1840z", "zlichov", "kostel"], v: "m",
+    people: [["matej2", 560, 1090, 0, -170], ["aloisie", 1365, 560, 0, -150]],
+    links: [[560, 1090, 1340, 760]], marks: [[1340, 760, "💍", "svatba 12. 2. 1893"]],
+    when: "12. února 1893", h: "Skalník si bere obchodníkovu dceru",
+    t: ["Matěj Šebík, skalník z Hlubočep čp. 32, si v kostele sv. Filipa a Jakuba na Zlíchově bere sedmnáctiletou Aloisii Šolcovou, dceru zlíchovského obchodníka z čp. 7."],
+    src: "Matrika Zlíchov ZL O5, sken 196" },
+
+  {k: "Narodil se Karel",  year: 1895, gen: 8, view: ["k1840z", 1365, 560, 2.0], stat: "zlich", pins: ["zlichov"], v: "m",
+    people: [["matej2", 1365, 560, -120, -215], ["aloisie", 1365, 560, 120, -215], ["karel", 1365, 560, 0, -95, "small"]],
+    fam: [[1365, 560, [-120, -215], [120, -215], [[0, -95]], "syn"]],
+    when: "9. listopadu 1895", h: "Karel se narodil na Zlíchově",
+    t: ["Rodina se přestěhovala na Zlíchov do čp. 16, kde se narodil Karel. Kmotrem je zedník Václav Mrňa ze stejného domu. V únoru 1896 umírá dědeček Josef."],
+    src: "Matrika Zlíchov ZL N10, str. 112" },
+
+  {k: "Karel si bere Annu",  year: 1921, gen: 8, view: ["k1840z", [460, 380, 1520, 1160]], stat: "hlub", pins: ["hlub1840z", "zlichov", "kostel"], v: "m",
+    people: [["karel", 1365, 560, 0, -150], ["annaM", 560, 1090, 0, -170]],
+    links: [[560, 1090, 1340, 760]], marks: [[1340, 760, "💍", "svatba 13. 11. 1921"]],
+    when: "13. listopadu 1921", h: "Karel a Anna z čp. 38",
+    t: ["Karel Šebík ze Zlíchova si bere Annu Johannu Markovou z Hlubočep čp. 38. Ten dům na rohu Hlubočepské a Slivenecké ulice stojí dodnes a historici ho počítají k nejzachovalejším stavbám svého druhu v Praze.",
+        "Rodina zná Annu jako „Alžbětu“, tahle nesrovnalost zatím není vyřešená."],
+    src: "Matrika Hlubočepy ZL O6, fol. 185", v2: "n" },
+
+  {k: "Velká Praha",  kind: "chapter", ch: "IV. Velká Praha", year: 1922, view: ["k1840z", 560, 1090, 2.2], stat: "hlub", pins: ["hlub1840z"],
+    people: [["karel", 560, 1090, -120, -215], ["annaM", 560, 1090, 120, -215]],
+    h: "1922–1946",
+    t: ["V roce 1922 se Hlubočepy a Zlíchov stávají součástí Velké Prahy jako Praha XVI. Přijíždí tramvaj a nad vsí roste filmový Barrandov."] },
+
+  {k: "Synové Karel a Václav",  year: 1924, gen: 9, view: ["k1840z", 560, 1090, 2.2], stat: "hlub", pins: ["hlub1840z"], v: "r",
+    people: [["karel", 560, 1090, -120, -215], ["annaM", 560, 1090, 120, -215], ["karelF", 560, 1090, -80, -95, "small"], ["vaclav2", 560, 1090, 80, -95, "small"]],
+    fam: [[560, 1090, [-120, -215], [120, -215], [[-80, -95], [80, -95]], "synové"]],
+    when: "1922 a 1924", h: "Dva bratři",
+    t: ["V roce 1922 se narodil Karel, pozdější fotograf barrandovských ateliérů a autor knihy fotografií Muž mnoha tváří (1959). 21. listopadu 1924 se narodil Václav."],
+    src: "Filmový přehled · údaje od rodiny" },
+
+  {k: "Karel umírá",  year: 1946, gen: 8, view: ["k1840z", 560, 1090, 2.0], stat: "hlub", pins: ["hlub1840z"], v: "m",
+    people: [["karel", 560, 1090, 0, -170, "dead"]],
+    when: "24. dubna 1946", h: "Poslední Šebík na hlubočepském hřbitově",
+    t: ["Karel Šebík starší umírá v Motole v padesáti letech. Bydlel v Hlubočepích čp. 247 a 29. dubna je pohřben na hřbitově v Hlubočepích. Je posledním z dlouhé řady Šebíků, kteří tu žili a umírali."],
+    src: "Matrika Zlíchov ZL Z8, str. 101" },
+
+  {k: "Na sever",  kind: "chapter", ch: "V. Na sever", year: 1945, view: ["cechy", [650, 230, 1500, 780]], stat: "usti", pins: ["c_usti", "c_praha"],
+    people: [["vaclav2", 856, 622, -30, 150]],
+    h: "1945–dnes",
+    t: ["Po válce se z pohraničí vysídlují Němci. Do vyprázdněných měst přicházejí noví lidé a mezi nimi i Václav Šebík."] },
+
+  {k: "Václav odchází do Ústí",  year: 1947, gen: 9, view: ["cechy", [650, 230, 1500, 780]], stat: "usti", pins: ["c_usti", "c_praha", "c_vm"], v: "r",
+    people: [["vaclav2", 856, 622, -30, 150], ["ruzena", 1404, 672, 0, -150]],
+    links: [[856, 622, 746, 316], [1404, 672, 746, 316]], marks: [[746, 316, "💍", "svatba v Ústí"]],
+    when: "po roce 1945", h: "Václav odchází z Hlubočep",
+    t: ["Asi dvacetiletý Václav odchází na sever do Ústí nad Labem. Po víc než 220 letech tak Šebíkové opouštějí Hlubočepy.",
+        "Kruh se uzavírá: jeho předkové kolem roku 1717 osidlovali téměř pustou ves, on osidluje vylidněné pohraničí.",
+        "V Ústí si bere Růženu Drbalovou z Vysokého Mýta."],
+    src: "údaje od rodiny" },
+
+  {k: "Vyprázdněné Ústí",  year: 1948, gen: 9, view: ["usti", 775, 576, 1.6], stat: "usti", pins: ["aussig"], v: "o",
+    people: [["vaclav2", 775, 576, -120, -215], ["ruzena", 775, 576, 120, -215]],
+    when: "1945–1948", h: "Město, které se vyprázdnilo",
+    t: ["Ještě v roce 1930 bylo Ústí (Aussig) ze tří čtvrtin německé: 32 878 Němců a jen 8 735 Čechů. V dubnu 1945 zničily nálety pětinu centra, 31. července došlo k Ústeckému masakru. Do roku 1948 bylo z regionu vysídleno asi 53 000 Němců a jejich místo zaujali osídlenci z celého Československa.", "Mezi nimi jsou i Václav z Hlubočep a Růžena z Vysokého Mýta. Tady založí rodinu."] },
+
+  {k: "Narodil se Václav",  year: 1960, gen: 10, view: ["mesto", [560, 330, 1100, 830]], stat: "usti", pins: ["m_usti"], v: "r",
+    people: [["vaclav2", 825, 455, -120, 130], ["ruzena", 825, 455, 120, 130], ["vaclav3", 825, 455, 0, 255, "small"]],
+    fam: [[825, 455, [-120, 130], [120, 130], [[0, 255]], "syn"]],
+    when: "1960", h: "Václav, první Ústečák",
+    t: ["V Ústí nad Labem se narodil Václav Šebík, který tam žije dodnes. Město roste, staví se sídliště a v roce 1990 má rekordních 106 598 obyvatel."],
+    src: "údaje od rodiny" },
+
+  {k: "Václav si bere Hanu",  year: 1992, gen: 10, view: ["mesto", [560, 330, 1100, 830]], stat: "usti", pins: ["m_usti"], v: "r",
+    people: [["vaclav3", 825, 455, -120, 130], ["hana", 825, 455, 120, 130], ["martin", 825, 455, 0, 255, "small"]],
+    fam: [[825, 455, [-120, 130], [120, 130], [[0, 255]], "syn"]],
+    when: "1992", h: "Hana a první syn",
+    t: ["Václav si bere Hanu Mesnerovou (* 1969), od té doby Šebíkovou. Rok svatby zatím doplníme.",
+        "V roce 1992 se jim narodil první syn, Martin Šebík."],
+    src: "údaje od rodiny" },
+
+  {k: "Narodil se Petr",  year: 1996, gen: 11, view: ["mesto", [560, 330, 1100, 830]], stat: "usti", pins: ["m_usti"], v: "r",
+    people: [["vaclav3", 825, 455, -120, 130], ["hana", 825, 455, 120, 130], ["martin", 825, 455, -80, 255, "small"], ["petr", 825, 455, 80, 255, "small"]],
+    fam: [[825, 455, [-120, 130], [120, 130], [[-80, 255], [80, 255]], "synové"]],
+    when: "1996", h: "Petr Šebík",
+    t: ["V Ústí nad Labem se narodil Petr Šebík, druhý syn Václava a Hany a jedenáctá generace od Václava, kterého zapsal smíchovský farář v dubnu 1717.",
+        "Tenhle příběh sestavil právě on, z matrik, starých map a vzpomínek rodiny."] },
+
+  {k: "Petr si bere Janu",  year: 2026, gen: 11, view: ["dnes", [470, 140, 860, 580]], stat: "usti", pins: ["d_usti", "d_lov"], v: "r",
+    people: [["petr", 688, 185, 150, 40], ["jana", 682, 518, 150, -40]],
+    links: [[688, 185, 524, 446], [682, 518, 524, 446]], marks: [[524, 446, "💍", "svatba 2026 · Kocourov"]],
+    when: "2026", h: "Petr si bere Janu",
+    t: ["Petr Šebík si bere Janu Mariánkovou z Lovosic, města na Labi kousek proti proudu od Ústí.",
+        "Svatba je v Kocourově, malé obci pod Milešovkou v Českém středohoří. Místo na mapě je zakreslené přibližně."],
+    src: "údaje od rodiny" },
+
+  {k: "První dítě",  year: 2027, gen: 12, view: ["mesto", [560, 330, 1100, 830]], stat: "usti", pins: ["m_usti"], v: "r",
+    people: [["petr", 825, 455, -120, 130], ["jana", 825, 455, 120, 130], ["dite", 825, 455, 0, 255, "small"]],
+    fam: [[825, 455, [-120, 130], [120, 130], [[0, 255]], "dítě"]],
+    when: "2027", h: "Dvanáctá generace",
+    t: ["V roce 2027 se Petrovi a Janě narodí první dítě. Jestli to bude syn, nebo dcera, zatím nevíme.",
+        "Bude to dvanáctá generace Šebíků od Václava, kterého smíchovský farář zapsal v roce 1717."],
+    src: "údaje od rodiny" },
+
+  {k: "Prameny",  kind: "credits", year: 2026, view: ["vm1765", 640, 760, 1], stat: "hlub",
+    h: "Prameny",
+    t: ["Matriky: Archiv hlavního města Prahy (farnosti Smíchov, Zlíchov – Hlubočepy, Chvaly). Mapy: I. vojenské mapování © Österreichisches Staatsarchiv / Kriegsarchiv (přes geolab.cz); stabilní katastr © ČÚZK / IPR Praha; indikační skica © Národní archiv; mapa Protektorátu Čechy a Morava (kolem 1941, Fr. Štůla, M. Semík) z Ústředního archivu zeměměřictví a katastru. Statistiky: ČSÚ – Historický lexikon obcí; Schaller (1788); Sommer (1845); Atlas obyvatelstva; Hudeček a kol., Staletá Praha 2016.",
+        "Značky jistoty: zelená = doloženo z matriky · žlutá = pravděpodobné, nedoložené · modrá = od rodiny · šedá = dějiny obce."] },
+];
+
+/* =====================================================================
+   VYKRESLENÍ
+   ===================================================================== */
+const stage = document.getElementById("stage");
+const layers = {};
+for (const [id, m] of Object.entries(MAPS)) {
+  const el = document.createElement("div");
+  el.className = "map" + (m.soft ? " soft" : ""); el.style.width = m.w + "px"; el.style.height = m.h + "px";
+  el.innerHTML = `<img src="${m.src}" alt="">`;
+  const links = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  links.setAttribute("class", "links"); links.setAttribute("width", m.w); links.setAttribute("height", m.h);
+  el.appendChild(links);
+  stage.appendChild(el); layers[id] = { el, m, pins: {}, people: {}, links };
+}
+for (const [id, p] of Object.entries(PINS)) {
+  const el = document.createElement("div");
+  el.className = "pin" + (p.type ? " " + p.type : "");
+  el.style.left = p.x + "px"; el.style.top = p.y + "px";
+  el.innerHTML = `<span class="dot"></span><span class="lbl">${p.label}</span>`;
+  layers[p.map].el.appendChild(el); layers[p.map].pins[id] = el;
+}
+
+const BADGE = { m: ["b-m", "matrika"], n: ["b-n", "nejisté"], r: ["b-r", "od rodiny"], o: ["b-o", "obec"] };
+const story = document.getElementById("story");
+STEPS.forEach((s, i) => {
+  const sec = document.createElement("section"); sec.className = "step"; sec.dataset.i = i;
+  let html;
+  if (s.kind === "title") {
+    html = `<div class="card title"><h1>${s.h}</h1>${s.t.map(x => `<p>${x}</p>`).join("")}<div class="hint">↓ šipkou, kolečkem nebo tlačítkem vpravo</div></div>`;
+  } else {
+    const cls = s.kind === "chapter" ? "card chapter" : "card";
+    const when = s.kind === "chapter" ? s.ch : (s.when || s.year);
+    const badges = [s.v, s.v2].filter(Boolean).map(v => `<span class="badge ${BADGE[v][0]}">${BADGE[v][1]}</span>`).join("");
+    html = `<div class="${cls}${s.kind === "credits" ? " credits" : ""}"><div class="when">${when}</div><h2>${s.h}</h2>` +
+           s.t.map(x => `<p>${x}</p>`).join("") + (s.q ? `<p class="q">${s.q}</p>` : "") +
+           ((badges || s.src) ? `<div class="src">${badges}${s.src ? `<span>${s.src}</span>` : ""}</div>` : "") + `</div>`;
+  }
+  sec.innerHTML = html; story.appendChild(sec);
+});
+
+const gensEl = document.getElementById("gens");
+gensEl.innerHTML = `<div class="cap">generace</div>` + GENS.map((n, i) => `<div class="g" data-g="${i + 1}"><i></i>${i + 1}<br>${n}</div>`).join("");
+
+/* ---------- kamera ---------- */
+let current = -1, view = null;
+function place(v, animate = true) {
+  const mapId = v[0]; const L = layers[mapId]; const { w, h } = L.m;
+  const vw = innerWidth, vh = innerHeight, wide = vw > 760;
+  let s, tx, ty;
+  if (Array.isArray(v[1])) {
+    // [x1, y1, x2, y2] – rámeček, který se má vejít do volné části obrazovky (vedle karty, pod HUD)
+    const [x1, y1, x2, y2] = v[1];
+    const card = document.querySelector(".step.active .card");
+    const cardR = card ? card.getBoundingClientRect().right : vw * 0.36;   // volné místo začíná až za kartou
+    const fx1 = wide ? cardR + 110 : 16, fx2 = wide ? vw - 230 : vw - 16;
+    const fy1 = wide ? 200 : 130, fy2 = wide ? vh - 70 : vh * 0.56;
+    s = Math.min((fx2 - fx1) / (x2 - x1), (fy2 - fy1) / (y2 - y1));
+    tx = (fx1 + fx2) / 2 - (x1 + x2) / 2 * s; ty = (fy1 + fy2) / 2 - (y1 + y2) / 2 * s;
+    // kde to jde, ať mapa pokryje celou obrazovku (mapy s měkkým okrajem smějí nechat tmavý okraj)
+    if (!L.m.soft && w * s >= vw) tx = Math.min(0, Math.max(vw - w * s, tx));
+    if (!L.m.soft && h * s >= vh) ty = Math.min(0, Math.max(vh - h * s, ty));
+  } else {
+    const [, x, y, z] = v;
+    const cx = wide ? vw * 0.64 : vw * 0.5, cy = wide ? vh * 0.52 : vh * 0.34;
+    s = Math.max(vw / w, vh / h) * z;
+    tx = cx - x * s; ty = cy - y * s;
+    tx = Math.min(0, Math.max(vw - w * s, tx)); ty = Math.min(0, Math.max(vh - h * s, ty));
+  }
+  for (const [id, other] of Object.entries(layers)) other.el.classList.toggle("on", id === mapId);
+  document.getElementById("mapcap").textContent = L.m.cap;
+  return moveCamera(L, { tx, ty, s }, animate);
+}
+
+/* Kamera se animuje po snímcích: zoom v logaritmickém měřítku, střed obrazovky jede plynule po mapě.
+   --inv (zmenšení značek) se počítá v každém snímku, takže značky i avatary drží velikost i polohu. */
+const CAM_MS = 1900;
+let camAnim = 0;
+function setCam(L, c) {
+  L.cam = c;
+  L.el.style.transform = `translate(${c.tx}px, ${c.ty}px) scale(${c.s})`;
+  L.el.style.setProperty("--inv", (1 / c.s).toFixed(5));
+}
+function moveCamera(L, to, animate) {
+  cancelAnimationFrame(camAnim);
+  const from = L.cam;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!animate || !from || reduce || !L.el.classList.contains("was")) {
+    for (const o of Object.values(layers)) o.el.classList.remove("was");
+    L.el.classList.add("was"); setCam(L, to); return 0;
+  }
+  const vx = innerWidth / 2, vy = innerHeight / 2;
+  const c0 = { x: (vx - from.tx) / from.s, y: (vy - from.ty) / from.s }, c1 = { x: (vx - to.tx) / to.s, y: (vy - to.ty) / to.s };
+  const ls0 = Math.log(from.s), ls1 = Math.log(to.s);
+  const dist = Math.hypot((c1.x - c0.x) * Math.min(from.s, to.s), (c1.y - c0.y) * Math.min(from.s, to.s));
+  if (dist < 1 && Math.abs(ls1 - ls0) < 0.01) { setCam(L, to); return 0; }
+  const ease = k => k < .5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+  const t0 = performance.now();
+  const tick = now => {
+    const k = Math.min(1, (now - t0) / CAM_MS), e = ease(k);
+    const sc = Math.exp(ls0 + (ls1 - ls0) * e);
+    const cx = c0.x + (c1.x - c0.x) * e, cy = c0.y + (c1.y - c0.y) * e;
+    setCam(L, k < 1 ? { tx: vx - cx * sc, ty: vy - cy * sc, s: sc } : to);
+    if (k < 1) camAnim = requestAnimationFrame(tick);
+  };
+  camAnim = requestAnimationFrame(tick);
+  return CAM_MS;
+}
+
+/* ---------- osoby, spojnice, značky ---------- */
+const SIL = {
+  m: `<svg viewBox="0 0 64 64"><circle cx="32" cy="25" r="11.5" fill="#3f5a85"/><path d="M9 64c1-15 10-22 23-22s22 7 23 22z" fill="#3f5a85"/></svg>`,
+  f: `<svg viewBox="0 0 64 64"><circle cx="32" cy="14" r="6.5" fill="#8a3d55"/>` +
+     `<ellipse cx="32" cy="26" rx="12.5" ry="13" fill="#8a3d55"/>` +
+     `<ellipse cx="32" cy="28" rx="9" ry="10" fill="#f6e6d2"/>` +
+     `<path d="M22 24c3-7 17-7 20 0-5-3-15-3-20 0z" fill="#8a3d55"/>` +
+     `<path d="M6 64c1-12 9-19 18-21l8 7 8-7c9 2 17 9 18 21z" fill="#8a3d55"/></svg>`,
+  u: `<svg viewBox="0 0 64 64"><circle cx="32" cy="25" r="11.5" fill="#8d8273"/><path d="M9 64c1-15 10-22 23-22s22 7 23 22z" fill="#8d8273"/>` +
+     `<text x="32" y="31" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="700" font-size="17" fill="#f3ead8">?</text></svg>`,
+};
+function personEl(L, pid) {
+  const key = "p_" + pid; if (L.people[key]) return L.people[key];
+  const P = PERSONS[pid]; const el = document.createElement("div");
+  el.className = "person " + P.sex;
+  el.innerHTML = `<div class="in"><svg class="tail"><line x1="0" y1="0" x2="0" y2="0"/><circle cx="0" cy="0" r="5"/></svg>` +
+    `<div class="av"><div class="ph">${SIL[P.sex]}</div><span class="nm">${P.name}</span><span class="yr">${P.yr}</span></div></div>`;
+  L.el.appendChild(el); L.people[key] = el; return el;
+}
+let peopleToken = 0;
+function renderPeople(s, camMs) {
+  const token = ++peopleToken, L = layers[s.view[0]];
+  const reveal = camMs ? camMs * 0.8 : 450;               // kdy se mají osoby objevit (kamera skoro dojela)
+  const later = (ms, fn) => setTimeout(() => token === peopleToken && fn(), ms);
+  const want = new Set();
+  for (const [pid, x, y, dx, dy, flags = ""] of s.people || []) {
+    const el = personEl(L, pid); want.add(el);
+    const sig = [x, y, dx, dy, flags].join(",");
+    if (el.classList.contains("on") && el.dataset.sig === sig) { el.classList.add("still"); continue; }   // stojí na místě – nechat být
+    const apply = () => {
+      el.dataset.sig = sig; el.style.left = x + "px"; el.style.top = y + "px";
+      el.classList.remove("small", "dead", "still"); flags.split(" ").filter(Boolean).forEach(f => el.classList.add(f));
+      const av = el.querySelector(".av"); av.style.left = dx + "px"; av.style.top = dy + "px";
+      const len = Math.hypot(dx, dy), r = el.classList.contains("small") ? 26 : 38;   // čára končí u okraje fotky
+      const k = len > r ? (len - r) / len : 0, line = el.querySelector("line");
+      line.setAttribute("x2", (dx * k).toFixed(1)); line.setAttribute("y2", (dy * k).toFixed(1));
+    };
+    if (el.classList.contains("on")) { el.classList.remove("on"); later(320, apply); } else apply();
+    later(reveal, () => el.classList.add("on"));
+  }
+  for (const Lx of Object.values(layers)) for (const el of Object.values(Lx.people)) if (!want.has(el)) el.classList.remove("on", "still");
+
+  // spojnice, značky a vztahy: smazat staré, nové nakreslit, až kamera dojede
+  for (const Lx of Object.values(layers)) { Lx.links.innerHTML = ""; Lx.el.querySelectorAll(".mark, .rel, .fam").forEach(m => m.remove()); }
+  for (const [x1, y1, x2, y2] of s.links || []) {
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+    const cx = mx - (y2 - y1) * 0.12, cy = my + (x2 - x1) * 0.12;      // mírný oblouk
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", `M${x1},${y1} Q${cx.toFixed(0)},${cy.toFixed(0)} ${x2},${y2}`);
+    path.setAttribute("pathLength", "1"); L.links.appendChild(path);
+    later(reveal, () => path.classList.add("draw"));
+  }
+  for (const [x, y, icon, text] of s.marks || []) {
+    const m = document.createElement("div"); m.className = "mark" + (icon ? "" : " move");
+    m.style.left = x + "px"; m.style.top = y + "px";
+    m.innerHTML = `<div class="in"><div class="ic">${icon}</div>${text ? `<div class="tx">${text}</div>` : ""}</div>`;
+    L.el.appendChild(m); later(reveal, () => m.classList.add("on"));
+  }
+  // fam: [x, y, [otec dx,dy], [matka dx,dy], [[dítě dx,dy], …], popisek, nejisté]
+  for (const [x, y, [fx, fy], [mx2, my2], kids, label = "syn", unsure] of s.fam || []) {
+    const m = document.createElement("div"); m.className = "fam" + (unsure ? " unsure" : "");
+    m.style.left = x + "px"; m.style.top = y + "px";
+    const R1 = 38, R2 = 26, cx = (fx + mx2) / 2, py = (fy + my2) / 2;
+    const tops = kids.map(([kx, ky]) => [kx, ky - R2]);
+    const barY = Math.min(...tops.map(t => t[1])) - 22;
+    let d = `M${fx + R1},${fy} L${mx2 - R1},${my2} M${cx},${py} L${cx},${barY}`;
+    if (kids.length > 1) {
+      const xs = kids.map(k => k[0]); d += ` M${Math.min(...xs)},${barY} L${Math.max(...xs)},${barY}`;
+      for (const [kx, ty] of tops) d += ` M${kx},${barY} L${kx},${ty}`;
+    } else d += ` L${tops[0][0]},${tops[0][1]}`;
+    m.innerHTML = `<div class="in"><svg><path d="${d}"/></svg><div class="tx" style="left:${cx}px;top:${(py + barY) / 2 + 4}px">${label}</div></div>`;
+    L.el.appendChild(m); later(reveal + 300, () => m.classList.add("on"));
+  }
+  for (const [x, y, dx1, dy1, dx2, dy2, text, sub] of s.rels || []) {
+    const m = document.createElement("div"); m.className = "rel";
+    m.style.left = x + "px"; m.style.top = y + "px";
+    const mx = (dx1 + dx2) / 2, my = Math.min(dy1, dy2) - 40;          // oblouk nad hlavami
+    m.innerHTML = `<div class="in"><svg><path d="M${dx1},${dy1 - 40} Q${mx},${my - 50} ${dx2},${dy2 - 40}"/></svg>` +
+                  `<div class="tx" style="left:${mx}px;top:${my - 25}px">${text}${sub ? `<small>${sub}</small>` : ""}</div></div>`;
+    L.el.appendChild(m); later(reveal + 500, () => m.classList.add("on"));
+  }
+}
+
+/* ---------- rok ---------- */
+const yearEl = document.getElementById("year"); let shownYear = 1717, yearAnim;
+function animateYear(to) {
+  cancelAnimationFrame(yearAnim); const from = shownYear, t0 = performance.now(), dur = 900;
+  const tick = now => { const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    shownYear = Math.round(from + (to - from) * e); yearEl.textContent = shownYear; if (k < 1) yearAnim = requestAnimationFrame(tick); };
+  yearAnim = requestAnimationFrame(tick);
+}
+
+/* ---------- statistika ---------- */
+const fmt = n => n == null ? "–" : n.toLocaleString("cs-CZ");
+function renderStat(key, year) {
+  const S = STATS[key]; const el = document.getElementById("stat");
+  const pts = S.pts; let p = null; for (const q of pts) if (q[0] <= year) p = q;
+  const head = `<div class="place">${S.name}</div>`;
+  let body;
+  if (!p) body = `<div>před prvním sčítáním<br><span style="opacity:.7">první údaj: ${pts[0][0]}</span></div>`;
+  else if (p[2] == null) body = `<div><b>${fmt(p[1])}</b> ${p[3] || "domů"}</div><div style="opacity:.7">stav k roku ${p[0]}</div>`;
+  else body = `<div><b>${fmt(p[2])}</b> obyvatel · <b>${fmt(p[1])}</b> domů</div><div style="opacity:.7">stav k roku ${p[0]}</div>`;
+  // sparkline obyvatel
+  const pop = pts.filter(q => q[2] != null); const W = 210, H = 38;
+  const xs = q => (q[0] - pop[0][0]) / (pop[pop.length - 1][0] - pop[0][0]) * (W - 8) + 4;
+  const mx = Math.max(...pop.map(q => q[2]));
+  const ys = q => H - 4 - q[2] / mx * (H - 8);
+  const line = pop.map((q, i) => `${i ? "L" : "M"}${xs(q).toFixed(1)},${ys(q).toFixed(1)}`).join("");
+  const past = pop.filter(q => q[0] <= year);
+  const lineP = past.map((q, i) => `${i ? "L" : "M"}${xs(q).toFixed(1)},${ys(q).toFixed(1)}`).join("");
+  const dot = past.length ? `<circle cx="${xs(past[past.length - 1]).toFixed(1)}" cy="${ys(past[past.length - 1]).toFixed(1)}" r="3.5" fill="#c8772f"/>` : "";
+  const spark = `<svg id="spark" width="${W}" height="${H}"><path d="${line}" fill="none" stroke="#6d5d48" stroke-width="1.5"/>` +
+                (lineP ? `<path d="${lineP}" fill="none" stroke="#c8772f" stroke-width="2"/>` : "") + dot +
+                `<text x="4" y="${H}" font-size="9" fill="#a8987e">${pop[0][0]}</text><text x="${W - 4}" y="${H}" font-size="9" fill="#a8987e" text-anchor="end">${pop[pop.length - 1][0]}</text></svg>`;
+  el.innerHTML = head + body + spark;
+}
+
+
+/* ---------- časová osa nahoře ---------- */
+const tlTrack = document.querySelector("#tl .track");
+STEPS.forEach((st, i) => {
+  const it = document.createElement("div"); it.className = "it" + (st.kind === "chapter" ? " ch" : "");
+  it.style.left = `calc(var(--w) * ${i})`;
+  const yr = st.kind === "chapter" ? st.ch.split(".")[0] + "." : st.kind === "title" ? "" : st.kind === "credits" ? "" : st.year;
+  it.innerHTML = `<div class="y">${yr}</div><i></i><div class="k">${st.k || ""}</div>`;
+  it.onclick = () => activate(i); tlTrack.appendChild(it);
+});
+tlTrack.style.width = `calc(var(--w) * ${STEPS.length})`;
+function renderTimeline(i) {
+  tlTrack.style.transform = `translateX(calc(var(--w) * ${-i - 0.5}))`;
+  [...tlTrack.children].forEach((el, j) => { const d = Math.abs(j - i); el.className = el.className.replace(/ d\d/g, "") + (d <= 2 ? " d" + d : ""); });
+}
+
+/* ---------- aktivace kroku ---------- */
+let chapterName = "";
+function activate(i) {
+  if (i === current) return; current = i; const s = STEPS[i];
+  document.querySelectorAll(".step").forEach(el => { const k = +el.dataset.i; el.classList.toggle("active", k === i); el.classList.toggle("prev", k < i); });
+  document.getElementById("count").textContent = `${i + 1} / ${STEPS.length}`;
+  document.getElementById("up").disabled = i === 0; document.getElementById("down").disabled = i === STEPS.length - 1;
+  document.getElementById("progress").style.width = (i / (STEPS.length - 1) * 100).toFixed(2) + "%";
+  history.replaceState(null, "", "#" + (i + 1));
+  if (s.kind === "chapter") chapterName = s.ch;
+  else if (s.kind === "title") chapterName = "";
+  else { for (let j = i; j >= 0; j--) if (STEPS[j].kind === "chapter") { chapterName = STEPS[j].ch; break; } }
+  document.getElementById("chapter").textContent = chapterName;
+  view = s.view; const camMs = place(view);
+  const on = new Set(s.pins || []);
+  for (const L of Object.values(layers)) for (const [id, el] of Object.entries(L.pins)) el.classList.toggle("on", on.has(id));
+  renderPeople(s, camMs); renderTimeline(i);
+  animateYear(s.year); renderStat(s.stat || "hlub", s.year);
+  const g = s.gen || 0;
+  document.querySelectorAll("#gens .g").forEach(el => { const n = +el.dataset.g; el.classList.toggle("now", n === g); el.classList.toggle("past", g && n < g); });
+}
+
+/* ---------- ovládání: klávesy, kolečko, tlačítka, swipe ---------- */
+function go(d) { const n = Math.max(0, Math.min(STEPS.length - 1, current + d)); if (n !== current) activate(n); }
+document.getElementById("up").onclick = () => go(-1);
+document.getElementById("down").onclick = () => go(1);
+addEventListener("keydown", e => {
+  if (["ArrowDown", "ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); go(1); }
+  else if (["ArrowUp", "ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); go(-1); }
+  else if (e.key === "Home") { e.preventDefault(); activate(0); }
+  else if (e.key === "End") { e.preventDefault(); activate(STEPS.length - 1); }
+});
+// kolečko: jedno „cvaknutí“ = jeden krok; delší setrvačné rolování touchpadu se počítá jen jednou
+let wheelLock = 0, wheelAcc = 0;
+addEventListener("wheel", e => {
+  const card = e.target.closest && e.target.closest(".card");
+  if (card && card.scrollHeight > card.clientHeight + 4) {           // dlouhá karta se nejdřív roluje sama
+    const atEnd = e.deltaY > 0 ? card.scrollTop + card.clientHeight >= card.scrollHeight - 2 : card.scrollTop <= 0;
+    if (!atEnd) return;
+  }
+  e.preventDefault();
+  const now = performance.now();
+  if (now < wheelLock) { wheelLock = now + 250; return; }
+  wheelAcc += e.deltaY;
+  if (Math.abs(wheelAcc) >= 30) { go(wheelAcc > 0 ? 1 : -1); wheelAcc = 0; wheelLock = now + 650; }
+}, { passive: false });
+let touchY = null;
+addEventListener("touchstart", e => { touchY = e.touches[0].clientY; }, { passive: true });
+addEventListener("touchend", e => {
+  if (touchY == null) return; const dy = touchY - e.changedTouches[0].clientY; touchY = null;
+  if (Math.abs(dy) > 50) go(dy > 0 ? 1 : -1);
+}, { passive: true });
+addEventListener("resize", () => view && place(view, false));
+addEventListener("hashchange", () => { const n = parseInt(location.hash.slice(1), 10); if (n >= 1 && n <= STEPS.length) activate(n - 1); });
+const start = parseInt(location.hash.slice(1), 10);
+activate(start >= 1 && start <= STEPS.length ? start - 1 : 0);
+</script>
+</body>
+</html>
