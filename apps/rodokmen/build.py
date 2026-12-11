@@ -16,6 +16,7 @@ DATA = ROOT / "rodokmen.json"
 TEMPLATE = ROOT / "nastroje" / "sablona.html"
 OUT_HTML = ROOT / "rodokmen.html"
 OUT_GED = ROOT / "rodokmen.ged"
+OUT_PUBLIC = ROOT / "verejny.html"   # náhled veřejné stránky (jen historický rod, bez žijících)
 
 ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 DATE_RE = re.compile(r"^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$")
@@ -31,7 +32,8 @@ OCC_KEYS = {"text", "date", "place", "cite", "uncertain"}
 RES_KEYS = {"place", "date", "note", "cite", "uncertain"}
 UNION_KEYS = {"partners", "marriage", "divorce", "note", "type"}
 SOURCE_KEYS = {"title", "short", "archive", "signature", "type", "url", "ref", "note"}
-META_KEYS = {"title", "root", "updated", "newSince", "missingDepth", "lines"}
+META_KEYS = {"title", "root", "updated", "newSince", "missingDepth", "lines", "branch", "public"}
+BRANCH_KEYS = {"title", "until"}
 
 errors, warnings = [], []
 err = lambda m: errors.append(m)
@@ -94,6 +96,11 @@ def validate(d):
     check_keys(meta, META_KEYS, "meta")
     if meta.get("root") not in people:
         err(f"meta.root „{meta.get('root')}“ není v people")
+    if "branch" in meta:
+        check_keys(meta["branch"], BRANCH_KEYS, "meta.branch")
+        for pid in meta["branch"].get("until", []):
+            if pid not in people:
+                err(f"meta.branch.until: „{pid}“ není v people")
     for k in ("updated", "newSince"):
         check_date(meta.get(k), f"meta.{k}")
 
@@ -406,6 +413,134 @@ def build_gedcom(d):
     return "\n".join(L) + "\n"
 
 
+# ---------- veřejná verze (jen historický „Rodokmen“ rodu) ----------
+# Lidé narození před méně než PUBLIC_LIVING_YEARS lety bez zapsaného úmrtí se nezveřejní (mohou žít).
+PUBLIC_LIVING_YEARS = 100
+# U lidí narozených od tohoto roku se nezveřejní poznámky (zmiňují žijící rodinu).
+PUBLIC_NOTES_FROM = 1890
+
+
+def _pid(x):
+    return x if isinstance(x, str) else None
+
+
+def _birth_year(p):
+    ev = p.get("birth") or p.get("baptism") or {}
+    s = (ev.get("date") or "")[:4]
+    return int(s) if s.isdigit() else None
+
+
+def public_data(d, today_year=None):
+    """Výřez dat pro veřejnou stránku: jen osoby z pohledu „Rodokmen“ (rod shora dolů).
+
+    Pohled začíná u zakladatele (nejstarší muž v otcovské linii kořene se stejným příjmením)
+    a kreslí všechny jeho potomky s partnery až po osoby v meta.branch.until. Ostatní osoby
+    (kořen, žijící rodina, jiné linie) se vypustí i s odkazy na ně, takže je stránka neprozradí.
+    Vrací None, když zakladatele nejde určit.
+    """
+    import copy
+    import datetime
+
+    today_year = today_year or datetime.date.today().year
+    people = {k: v for k, v in d.get("people", {}).items() if not v.get("hidden")}
+    meta, unions = d.get("meta", {}), d.get("unions", [])
+    until = set((meta.get("branch") or {}).get("until", []))
+    get = lambda i: people.get(i) if i else None
+
+    root_id = meta.get("root")
+    root = get(root_id)
+    if not root:
+        return None
+    founder = root_id if root.get("sex") == "M" else root.get("father")
+    if not get(founder):
+        return None
+    family = get(founder).get("surname")
+    while get(get(founder).get("father")) and get(get(founder).get("father")).get("surname") == family:
+        founder = get(founder).get("father")
+
+    def children(a):
+        return [k for k, q in people.items() if a in (q.get("father"), q.get("mother"))]
+
+    # stejný průchod jako layout() v šabloně: všichni potomci, pod osobami z „until“ už ne
+    keep = set()
+
+    def visit(i):
+        if i in keep:
+            return
+        keep.add(i)
+        if i not in until:
+            for c in children(i):
+                visit(c)
+
+    visit(founder)
+    for i in list(keep):  # partneři (ze svazků i z rodičů dětí)
+        for u in unions:
+            ids = [_pid(x) for x in u.get("partners", [])]
+            if i in ids:
+                keep.update(x for x in ids if x in people)
+        for c in children(i):
+            keep.update(x for x in (people[c].get("father"), people[c].get("mother")) if x in people)
+
+    def maybe_living(i):
+        p = people[i]
+        if p.get("death"):
+            return False
+        # bez data narození: odhad z nejstaršího dítěte (rodič o 15+ let starší)
+        y = _birth_year(p) or min((_birth_year(people[c]) - 15 for c in children(i) if _birth_year(people[c])),
+                                  default=None)
+        return y is not None and y > today_year - PUBLIC_LIVING_YEARS
+
+    keep -= {i for i in keep if maybe_living(i)}
+
+    new_root = root_id
+    while new_root and new_root not in keep:
+        new_root = (people.get(new_root) or {}).get("father")
+    if not new_root:
+        return None
+
+    out_people = {}
+    for i in keep:
+        p = copy.deepcopy(people[i])
+        for rel in ("father", "mother"):
+            if p.get(rel) and p[rel] not in keep:
+                del p[rel]
+        y = _birth_year(p)
+        if y is not None and y >= PUBLIC_NOTES_FROM:
+            p.pop("notes", None)
+            p.pop("summary", None)
+        out_people[i] = p
+    out_unions = []
+    for u in unions:
+        ids = [_pid(x) for x in u.get("partners", [])]
+        if any(x in keep for x in ids) and all(x is None or x in keep for x in ids):
+            out_unions.append(copy.deepcopy(u))
+
+    cited = set()
+
+    def collect(o):
+        if isinstance(o, dict):
+            if isinstance(o.get("source"), str):
+                cited.add(o["source"])
+            for v in o.values():
+                collect(v)
+        elif isinstance(o, list):
+            for v in o:
+                collect(v)
+
+    collect(out_people)
+    collect(out_unions)
+    branch = dict(meta.get("branch") or {})
+    branch["until"] = [i for i in branch.get("until", []) if i in keep]
+    out_meta = {k: v for k, v in meta.items() if k in ("lines", "updated", "newSince")}
+    out_meta.update(title=branch.get("title") or "Rodokmen", root=new_root, branch=branch, public=True)
+    return {"meta": out_meta, "people": out_people, "unions": out_unions,
+            "sources": {k: v for k, v in d.get("sources", {}).items() if k in cited}}
+
+
+def render(tpl, d):
+    return tpl.replace("/*__DATA__*/", json.dumps(d, ensure_ascii=False, indent=1).replace("</", "<\\/"))
+
+
 def main():
     check_only = "--check" in sys.argv
     try:
@@ -431,13 +566,16 @@ def main():
         print(f"OK – {n} osob, {len(warnings)} varování.")
         return
     tpl = TEMPLATE.read_text(encoding="utf-8")
-    payload = json.dumps(d, ensure_ascii=False, indent=1).replace("</", "<\\/")
     if "/*__DATA__*/" not in tpl:
         print("ERROR: v šabloně chybí /*__DATA__*/")
         sys.exit(1)
-    OUT_HTML.write_text(tpl.replace("/*__DATA__*/", payload), encoding="utf-8")
+    OUT_HTML.write_text(render(tpl, d), encoding="utf-8")
     OUT_GED.write_text(build_gedcom(d), encoding="utf-8")
-    print(f"OK – {n} osob · zapsáno {OUT_HTML.name} a {OUT_GED.name} ({len(warnings)} varování)")
+    pub = public_data(d)
+    if pub:
+        OUT_PUBLIC.write_text(render(tpl, pub), encoding="utf-8")
+    print(f"OK – {n} osob · zapsáno {OUT_HTML.name} a {OUT_GED.name} ({len(warnings)} varování)"
+          + (f" · veřejná verze {OUT_PUBLIC.name}: {len(pub['people'])} osob" if pub else ""))
 
 
 if __name__ == "__main__":
