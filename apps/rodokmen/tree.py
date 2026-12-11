@@ -34,5 +34,11 @@ def render_html(data):
     return TEMPLATE.read_text(encoding="utf-8").replace(PLACEHOLDER, payload)
 
 
+def render_public_html(data):
+    """The public page: only the historical family view, without living people (build.public_data)."""
+    public = build.public_data(data)
+    return render_html(public) if public else None
+
+
 def render_gedcom(data):
     return build.build_gedcom(data)

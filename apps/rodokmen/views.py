@@ -37,6 +37,20 @@ def tree_view(request, token):
     return _private(HttpResponse(tree.render_html(data) if data else EMPTY))
 
 
+def public_tree_view(request):
+    """Public page /sebikove/: the historical Šebík family tree, no token needed.
+
+    Built from the same uploaded data, but reduced to the family view (no root, no living people,
+    no other lines) and without links to the private tree or the timeline.
+    """
+    version = TreeVersion.current()
+    html = tree.render_public_html(version.data) if version else None
+    response = HttpResponse(html or EMPTY)
+    response["Cache-Control"] = "public, max-age=300"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
+
+
 def gedcom_view(request, token):
     data = _current_data(token)
     if not data:

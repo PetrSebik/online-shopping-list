@@ -32,5 +32,6 @@ urlpatterns = [
     path("clockify/", include("apps.clockify.urls")),
     path("house-construction/", include("apps.house_construction.urls")),
     path("rodokmen/", include("apps.rodokmen.urls")),
+    path("sebikove/", include("apps.rodokmen.public_urls")),
     path("__debug__/", include("debug_toolbar.urls")),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
