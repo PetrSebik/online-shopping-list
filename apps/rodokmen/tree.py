@@ -28,10 +28,16 @@ def check(data):
         return list(build.errors), list(build.warnings)
 
 
-def render_html(data):
-    """The tree page: the template with the data embedded, exactly as build.py writes rodokmen.html."""
+def render_html(data, timeline=True):
+    """The tree page: the template with the data embedded, exactly as build.py writes rodokmen.html.
+
+    timeline=False hides the link to the Šebík timeline (osa/), for the other families' trees.
+    """
     payload = json.dumps(data, ensure_ascii=False, indent=1).replace("</", "<\\/")
-    return TEMPLATE.read_text(encoding="utf-8").replace(PLACEHOLDER, payload)
+    html = TEMPLATE.read_text(encoding="utf-8").replace(PLACEHOLDER, payload)
+    if not timeline:
+        html = html.replace('<a class="tlink" ', '<a class="tlink" hidden ', 1)
+    return html
 
 
 def render_public_html(data):

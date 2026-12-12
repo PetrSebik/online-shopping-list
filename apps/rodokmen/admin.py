@@ -13,7 +13,7 @@ class UploadForm(forms.ModelForm):
 
     class Meta:
         model = TreeVersion
-        fields = ["note"]
+        fields = ["tree", "note"]
 
     def clean_json_file(self):
         raw = self.cleaned_data["json_file"].read()
@@ -31,8 +31,12 @@ class UploadForm(forms.ModelForm):
 
 @admin.register(TreeVersion)
 class TreeVersionAdmin(admin.ModelAdmin):
-    list_display = ["uploaded_at", "people", "is_current", "note", "uploaded_by"]
-    readonly_fields = ["uploaded_at", "uploaded_by", "people", "updated", "links"]
+    list_display = ["uploaded_at", "tree", "people", "is_current", "note", "uploaded_by"]
+    list_filter = ["tree"]
+    def get_readonly_fields(self, request, obj=None):
+        # an uploaded version stays with its tree
+        fixed = ["tree"] if obj else []
+        return fixed + ["uploaded_at", "uploaded_by", "people", "updated", "links"]
 
     def get_form(self, request, obj=None, **kwargs):
         if obj is None:
@@ -41,8 +45,8 @@ class TreeVersionAdmin(admin.ModelAdmin):
 
     def get_fields(self, request, obj=None):
         if obj is None:
-            return ["json_file", "note", "links"]
-        return ["uploaded_at", "uploaded_by", "people", "updated", "note", "links"]
+            return ["tree", "json_file", "note", "links"]
+        return ["tree", "uploaded_at", "uploaded_by", "people", "updated", "note", "links"]
 
     def save_model(self, request, obj, form, change):
         if not change:
@@ -62,22 +66,24 @@ class TreeVersionAdmin(admin.ModelAdmin):
 
     @admin.display(description="zobrazuje se", boolean=True)
     def is_current(self, obj):
-        return obj == TreeVersion.current()
+        return obj == TreeVersion.current(obj.tree)
 
     @admin.display(description="odkazy na strom")
     def links(self, obj=None):
-        links = ShareLink.objects.all()
+        links = ShareLink.objects.filter(tree=obj.tree) if obj else ShareLink.objects.all()
         if not links:
             return "Zatím žádný – vytvoř ho v „Odkazy na strom“."
-        return format_html_join(format_html("<br>"), '<a href="{}" target="_blank">{}</a>{}',
-                                ((l.get_absolute_url(), l.get_absolute_url(), f" ({l.note})" if l.note else "") for l in links))
+        return format_html_join(format_html("<br>"), '<a href="{}" target="_blank">{}</a> – {}{}',
+                                ((l.get_absolute_url(), l.get_absolute_url(), l.get_tree_display(),
+                                  f" ({l.note})" if l.note else "") for l in links))
 
 
 @admin.register(ShareLink)
 class ShareLinkAdmin(admin.ModelAdmin):
-    list_display = ["note", "url", "created_at"]
+    list_display = ["note", "tree", "url", "created_at"]
+    list_filter = ["tree"]
     readonly_fields = ["url", "created_at"]
-    fields = ["note", "url", "created_at"]
+    fields = ["tree", "note", "url", "created_at"]
 
     @admin.display(description="adresa")
     def url(self, obj):

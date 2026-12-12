@@ -12,15 +12,25 @@ EMPTY = """<!DOCTYPE html><html lang="cs"><meta charset="utf-8"><title>Rodokmen<
 <body style="font:16px system-ui;padding:40px">Rodokmen zatím není nahraný.</body></html>"""
 
 
-def _check_token(token):
+# Only the Šebík tree has the animated timeline (osa/).
+TIMELINE_TREE = "sebik"
+
+
+def _link(token):
     # No login: access is by knowing the secret link. Unknown or revoked token → 404.
-    if not ShareLink.objects.filter(token=token).exists():
+    link = ShareLink.objects.filter(token=token).first()
+    if not link:
+        raise Http404
+    return link
+
+
+def _check_timeline(token):
+    if _link(token).tree != TIMELINE_TREE:
         raise Http404
 
 
-def _current_data(token):
-    _check_token(token)
-    version = TreeVersion.current()
+def _current_data(link):
+    version = TreeVersion.current(link.tree)
     return version.data if version else None
 
 
@@ -33,8 +43,10 @@ def _private(response):
 
 
 def tree_view(request, token):
-    data = _current_data(token)
-    return _private(HttpResponse(tree.render_html(data) if data else EMPTY))
+    link = _link(token)
+    data = _current_data(link)
+    html = tree.render_html(data, timeline=link.tree == TIMELINE_TREE) if data else EMPTY
+    return _private(HttpResponse(html))
 
 
 def public_tree_view(request):
@@ -43,7 +55,7 @@ def public_tree_view(request):
     Built from the same uploaded data, but reduced to the family view (no root, no living people,
     no other lines) and without links to the private tree or the timeline.
     """
-    version = TreeVersion.current()
+    version = TreeVersion.current("sebik")
     html = tree.render_public_html(version.data) if version else None
     response = HttpResponse(html or EMPTY)
     response["Cache-Control"] = "public, max-age=300"
@@ -52,7 +64,7 @@ def public_tree_view(request):
 
 
 def gedcom_view(request, token):
-    data = _current_data(token)
+    data = _current_data(_link(token))
     if not data:
         raise Http404
     response = HttpResponse(tree.render_gedcom(data), content_type="text/plain; charset=utf-8")
@@ -61,12 +73,12 @@ def gedcom_view(request, token):
 
 
 def timeline_view(request, token):
-    _check_token(token)
+    _check_timeline(token)
     return _private(HttpResponse((OSA_DIR / "index.html").read_text(encoding="utf-8")))
 
 
 def timeline_image_view(request, token, name):
-    _check_token(token)
+    _check_timeline(token)
     # only plain file names that exist in osa/img – no paths
     images = {p.name: p for p in (OSA_DIR / "img").glob("*.jpg")}
     if name not in images:

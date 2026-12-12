@@ -98,13 +98,48 @@ class TimelineViewTests(TestCase):
         self.assertContains(r, "osa/index.html")
 
 
+class SecondTreeTests(TestCase):
+    """The Řimnáč tree: own data, own links, no timeline; the Šebík pages are unaffected."""
+
+    def setUp(self):
+        TreeVersion.objects.create(data=TREE)  # Šebík
+        rimnac = json.loads(json.dumps(TREE))
+        rimnac["meta"]["title"] = "Rodokmen Řimnáčových"
+        TreeVersion.objects.create(tree="rimnac", data=rimnac)
+        self.sebik = ShareLink.objects.create(note="s").get_absolute_url()
+        self.rimnac = ShareLink.objects.create(tree="rimnac", note="r").get_absolute_url()
+
+    def test_each_link_shows_its_own_tree(self):
+        self.assertContains(self.client.get(self.rimnac), "Rodokmen Řimnáčových")
+        self.assertNotContains(self.client.get(self.sebik), "Řimnáčových")
+
+    def test_timeline_link_hidden_and_timeline_404(self):
+        html = self.client.get(self.rimnac).content.decode()
+        self.assertIn('<a class="tlink" hidden ', html)
+        self.assertEqual(self.client.get(self.rimnac + "osa/").status_code, 404)
+        self.assertEqual(self.client.get(self.rimnac + "osa/img/region_1vm.jpg").status_code, 404)
+        self.assertNotIn('<a class="tlink" hidden ', self.client.get(self.sebik).content.decode())
+
+    def test_gedcom(self):
+        self.assertEqual(self.client.get(self.rimnac + "rodokmen.ged").status_code, 200)
+
+    def test_public_page_stays_sebik(self):
+        self.assertEqual(TreeVersion.current().tree, "sebik")
+        self.assertNotContains(self.client.get("/sebikove/"), "Řimnáčových")
+
+    def test_link_without_uploaded_tree(self):
+        TreeVersion.objects.filter(tree="rimnac").delete()
+        self.assertContains(self.client.get(self.rimnac), "zatím není nahraný")
+
+
 class AdminUploadTests(TestCase):
     def setUp(self):
         user = get_user_model().objects.create_superuser("admin", "admin@example.com", "x")
         self.client.force_login(user)
 
     def post(self, f):
-        return self.client.post("/admin/rodokmen/treeversion/add/", {"json_file": f, "note": "test"}, follow=True)
+        return self.client.post("/admin/rodokmen/treeversion/add/", {"json_file": f, "tree": "sebik", "note": "test"},
+                                follow=True)
 
     def test_valid_upload_creates_version(self):
         r = self.post(upload("rodokmen.json", json.dumps(TREE).encode()))
@@ -112,6 +147,13 @@ class AdminUploadTests(TestCase):
         v = TreeVersion.current()
         self.assertEqual(v.people_count, 2)
         self.assertEqual(v.note, "test")
+        self.assertEqual(v.tree, "sebik")
+
+    def test_upload_to_second_tree(self):
+        self.client.post("/admin/rodokmen/treeversion/add/",
+                         {"json_file": upload("rodokmen.json", json.dumps(TREE).encode()), "tree": "rimnac"}, follow=True)
+        self.assertIsNone(TreeVersion.current("sebik"))
+        self.assertEqual(TreeVersion.current("rimnac").people_count, 2)
 
     def test_invalid_json_is_rejected(self):
         r = self.post(upload("rodokmen.json", b"{nope"))
