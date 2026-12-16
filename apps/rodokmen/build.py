@@ -33,7 +33,8 @@ RES_KEYS = {"place", "date", "note", "cite", "uncertain"}
 UNION_KEYS = {"partners", "marriage", "divorce", "note", "type"}
 SOURCE_KEYS = {"title", "short", "archive", "signature", "type", "url", "ref", "note"}
 META_KEYS = {"title", "root", "updated", "newSince", "missingDepth", "lines", "branch", "public"}
-BRANCH_KEYS = {"title", "until"}
+BRANCH_KEYS = {"title", "until", "extra"}
+EXTRA_KEYS = {"title", "founder", "note"}
 
 errors, warnings = [], []
 err = lambda m: errors.append(m)
@@ -101,6 +102,10 @@ def validate(d):
         for pid in meta["branch"].get("until", []):
             if pid not in people:
                 err(f"meta.branch.until: „{pid}“ není v people")
+        for i, e in enumerate(meta["branch"].get("extra", [])):
+            check_keys(e, EXTRA_KEYS, f"meta.branch.extra[{i}]")
+            if e.get("founder") not in people:
+                err(f"meta.branch.extra[{i}].founder: „{e.get('founder')}“ není v people")
     for k in ("updated", "newSince"):
         check_date(meta.get(k), f"meta.{k}")
 
@@ -505,6 +510,11 @@ def public_data(d, today_year=None):
             if p.get(rel) and p[rel] not in keep:
                 del p[rel]
         y = _birth_year(p)
+        if y is None:      # bez data narození: podle partnera (manželka bez dat ⇒ stejná generace)
+            ys = [_birth_year(people[x]) for u in unions
+                  for x in (_pid(v) for v in u.get("partners", []))
+                  if i in (_pid(v) for v in u.get("partners", [])) and x != i and x in people]
+            y = max((v for v in ys if v), default=None)
         if y is not None and y >= PUBLIC_NOTES_FROM:
             p.pop("notes", None)
             p.pop("summary", None)
@@ -531,6 +541,7 @@ def public_data(d, today_year=None):
     collect(out_unions)
     branch = dict(meta.get("branch") or {})
     branch["until"] = [i for i in branch.get("until", []) if i in keep]
+    branch.pop("extra", None)      # samostatné (nenapojené) větve jsou jen v soukromém stromu
     out_meta = {k: v for k, v in meta.items() if k in ("lines", "updated", "newSince")}
     out_meta.update(title=branch.get("title") or "Rodokmen", root=new_root, branch=branch, public=True)
     return {"meta": out_meta, "people": out_people, "unions": out_unions,

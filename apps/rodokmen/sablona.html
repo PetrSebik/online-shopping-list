@@ -182,6 +182,8 @@
   .toolbar button.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
   .bhead { display: flex; gap: 6px 18px; align-items: baseline; flex-wrap: wrap; margin: 0 0 10px; font: 12px system-ui, sans-serif; color: var(--muted); }
   .bhead h2 { font: normal 21px/1.2 Georgia, serif; color: var(--ink); margin: 0 6px 0 0; }
+  .bsep { height: 0; border-top: 2px dashed #d8ccb8; margin: 56px 0 28px; }
+  .bhead.bextra h2 { font-size: 18px; }
   .bhead .k::before { content: ""; display: inline-block; width: 18px; height: 6px; border-radius: 3px; margin-right: 6px; vertical-align: 1px; background: var(--c); }
   .bhead .kd::before { content: ""; display: inline-block; width: 18px; border-top: 2px dashed var(--q); margin-right: 6px; vertical-align: 3px; }
   .bhead .kf::before { content: ""; display: inline-block; width: 18px; height: 6px; border-radius: 3px; margin-right: 6px; vertical-align: 1px; background: linear-gradient(90deg, #8c7a62, transparent); }
@@ -931,7 +933,12 @@
       }
       return { p, items, contour, anchor: selfX + w / 2 };
     };
-    const tree = layout(founder);
+    // jeden strom od zakladatele fd; extra = samostatná (nenapojená) větev z meta.branch.extra
+    const renderTree = (fd, extra) => {
+    const before = new Set(seen);
+    const tree0 = layout(fd);
+    const mine = new Set([...seen].filter(i => !before.has(i)));
+    const tree = tree0;
     const minL = Math.min(...tree.contour.map(c => c.l));
     shift(tree, LEFT - minL);
     const maxR = Math.max(...tree.contour.map(c => c.r));
@@ -946,9 +953,9 @@
       else if (e.k === 'mark') marks.push(e.html.replace('{X}', e.x).replace('{Y}', Yr(e.d, e.off)));
     }
     // roky narození pokrevních potomků po generacích (pro popisek vlevo)
-    const depthOf = { [founder.id]: 0 };
-    for (const id of seen) {
-      let d = 0; for (let q = get(id); q && q !== founder; q = get(q.father) || get(q.mother)) d++;
+    const depthOf = { [fd.id]: 0 };
+    for (const id of mine) {
+      let d = 0; for (let q = get(id); q && q !== fd; q = get(q.father) || get(q.mother)) d++;
       const by = yr(bOf(get(id))); if (by != null) (depthYears[d] ??= []).push(by);
     }
     void depthOf;
@@ -961,14 +968,20 @@
       return `<div class="gl" style="top:${TOP + d * RH + 4}px">${ROM[d] || d + 1}. generace${range ? `<small>nar. ${range}</small>` : ''}</div>`;
     }).join('');
     const dl = LINES.father?.color || '#3f5d4a';
-    const head = `<div class="bhead"><h2>${esc(bLabel)}</h2>`
-      + `<span>${seen.size} potomků od ${esc(nameText(founder))}${UNTIL.size ? ' · dál než ' + [...UNTIL].map(i => get(i)).filter(Boolean).map(p => esc(p.given + ' ' + year(bOf(p)?.date))).join(', ') + ' se nekreslí' : ''}</span>`
+    const head = extra
+      ? `<div class="bhead bextra"><h2>${esc(extra.title || ('Větev od ' + nameText(fd)))}</h2><span>${mine.size} osob</span>`
+        + (extra.note ? `<span>${md(extra.note)}</span>` : '') + `<span class="kd">nepotvrzené napojení</span></div>`
+      : `<div class="bhead"><h2>${esc(bLabel)}</h2>`
+      + `<span>${mine.size} potomků od ${esc(nameText(fd))}${UNTIL.size ? ' · dál než ' + [...UNTIL].map(i => get(i)).filter(Boolean).map(p => esc(p.given + ' ' + year(bOf(p)?.date))).join(', ') + ' se nekreslí' : ''}</span>`
       + `<span class="kk" style="--c:${dl};--b:#fbfdf9">přímá linie</span><span class="kk" style="--c:var(--unk);--b:var(--paper)">potomci</span>`
       + `<span class="kk" style="--c:#d8ccb8;--b:#fdfbf6">manžel / manželka</span><span class="kk" style="--c:#ddd2c0">zemřeli v dětství</span>`
       + `<span class="kd">nepotvrzené napojení na otce</span></div>`;
     return head + `<div class="ftree" style="width:${totalW}px;height:${totalH}px;--dl:${esc(dl)}">${gl}`
       + `<svg class="flines" width="${totalW}" height="${totalH}"><style>path{fill:none;stroke:#b9a98f;stroke-width:1.5}path.dl{stroke:${esc(dl)};stroke-width:2.5}path.q{stroke:#a8752e;stroke-dasharray:5 4;stroke-width:2}</style>${lines.join('')}</svg>`
       + marks.join('') + cards.join('') + '</div>';
+    };
+    const extras = (BR.extra || []).map(e => ({ e, fd: get(e.founder) })).filter(x => x.fd && !x.fd.hidden);
+    return renderTree(founder) + extras.map(({ e, fd }) => '<div class="bsep"></div>' + renderTree(fd, e)).join('');
   };
 
   const tcv = document.getElementById('cv'), bcv = document.getElementById('bcv'), fcv = document.getElementById('fcv');
