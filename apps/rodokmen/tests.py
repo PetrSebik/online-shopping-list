@@ -4,7 +4,7 @@ from urllib.parse import unquote
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from .models import VisitEvent, ShareLink, ShortLink, TreeVersion
 
@@ -278,6 +278,7 @@ class VisitTrackingTests(TestCase):
         self.assertEqual(self.client.post("/sebikove/t/", data="{}", content_type="text/plain").status_code, 204)   # přihlášený se nepočítá
 
 
+@override_settings(RODOKMEN_ID_SECRET="k" * 40)
 class FullMapForLoggedInTests(TestCase):
     DATA = {
         "meta": {"root": "novak-jan-1990", "branch": {"title": "T"}},
@@ -336,3 +337,35 @@ class FullMapForLoggedInTests(TestCase):
         from .views import MAPA_FILE
         if MAPA_FILE.exists():
             self.assertNotIn("facebook.com", MAPA_FILE.read_text(encoding="utf-8"))
+
+
+class MapIdSecretTests(TestCase):
+    def test_without_secret_nothing_is_served_or_guessable(self):
+        from .plna import full_overlay, map_id
+
+        with override_settings(RODOKMEN_ID_SECRET=""):
+            self.assertIsNone(map_id("sebik-jan-1990"))
+            self.assertEqual(full_overlay({"people": {"a-1990": {"given": "A", "surname": "B", "birth": {"date": "1990"}}}}, 2026), {"osoby": {}, "zdroje": {}})
+
+    def test_id_depends_on_secret_and_is_not_a_plain_hash(self):
+        import hashlib
+
+        from .plna import map_id
+
+        with override_settings(RODOKMEN_ID_SECRET="a" * 40):
+            a = map_id("sebik-jan-1990")
+        with override_settings(RODOKMEN_ID_SECRET="b" * 40):
+            b = map_id("sebik-jan-1990")
+        self.assertNotEqual(a, b)
+        self.assertNotEqual(a, "z" + hashlib.sha1(b"sebik-jan-1990").hexdigest()[:8])   # není to holý hash id
+
+
+class TimelineStoredInDatabaseTests(TestCase):
+    def test_timeline_served_from_database_and_not_without_token(self):
+        from .models import TimelinePage
+
+        link = ShareLink.objects.create(tree="sebik")
+        TimelinePage.objects.create(html="<html><body>OSA-Z-DATABAZE</body></html>")
+        r = self.client.get(f"/rodokmen/{link.token}/osa/")
+        self.assertContains(r, "OSA-Z-DATABAZE")
+        self.assertEqual(self.client.get(f"/rodokmen/{uuid.uuid4()}/osa/").status_code, 404)

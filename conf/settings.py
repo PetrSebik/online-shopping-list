@@ -27,6 +27,8 @@ environ.Env.read_env(os.path.join(BASE_DIR, '.env'))
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = env("SECRET_KEY")
+# Tajný klíč pro id osob ve veřejné mapě rodokmenu (apps/rodokmen/plna.py); stejný musí být v nastroje/mapa.py. Nikdy do gitu.
+RODOKMEN_ID_SECRET = env("RODOKMEN_ID_SECRET", default="")
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = env("DEBUG", cast=bool)

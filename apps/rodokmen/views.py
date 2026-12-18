@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from . import build, plna, tree
-from .models import ShareLink, VisitEvent, ShortLink, TreeVersion
+from .models import ShareLink, TimelinePage, VisitEvent, ShortLink, TreeVersion
 
 # Animated timeline page of the Šebík family (copied unchanged from the rodokmen project, folder osa/).
 OSA_DIR = Path(__file__).resolve().parent / "osa"
@@ -98,7 +98,13 @@ def gedcom_view(request, token):
 
 def timeline_view(request, token):
     _check_timeline(token)
-    return _private(HttpResponse((OSA_DIR / "index.html").read_text(encoding="utf-8")))
+    page = TimelinePage.current()
+    if page:
+        return _private(HttpResponse(page.html))
+    legacy = OSA_DIR / "index.html"   # local development only: the file is not in git (it names living people)
+    if legacy.exists():
+        return _private(HttpResponse(legacy.read_text(encoding="utf-8")))
+    raise Http404
 
 
 def timeline_image_view(request, token, name):

@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 
 from . import tree
-from .models import ShareLink, ShortLink, TreeVersion, VisitEvent
+from .models import ShareLink, ShortLink, TimelinePage, TreeVersion, VisitEvent
 
 
 class UploadForm(forms.ModelForm):
@@ -181,3 +181,49 @@ class VisitEventAdmin(admin.ModelAdmin):
         total = mob.count()
         tops.append({"title": "Zařízení (30 dní)", "rows": [("mobil", mob.filter(mobile=True).count()), ("počítač", total - mob.filter(mobile=True).count())]})
         return super().changelist_view(request, {**(extra_context or {}), "summary": rows, "tops": tops})
+
+
+class TimelineUploadForm(forms.ModelForm):
+    html_file = forms.FileField(label="index.html", help_text="Soubor osa/index.html z projektu rodokmen (časová osa).")
+
+    class Meta:
+        model = TimelinePage
+        fields = ["note"]
+
+    def clean_html_file(self):
+        try:
+            html = self.cleaned_data["html_file"].read().decode("utf-8")
+        except UnicodeDecodeError:
+            raise forms.ValidationError("Soubor není UTF-8.")
+        if "<html" not in html.lower():
+            raise forms.ValidationError("Soubor nevypadá jako HTML stránka.")
+        self.html_parsed = html
+        return self.cleaned_data["html_file"]
+
+
+@admin.register(TimelinePage)
+class TimelinePageAdmin(admin.ModelAdmin):
+    """Upload of the animated timeline page. Older uploads stay, so a bad one can be rolled back by deleting the newest."""
+
+    list_display = ["uploaded_at", "size", "note", "uploaded_by"]
+
+    def get_form(self, request, obj=None, **kwargs):
+        if obj is None:
+            kwargs["form"] = TimelineUploadForm
+        return super().get_form(request, obj, **kwargs)
+
+    def get_fields(self, request, obj=None):
+        return ["html_file", "note"] if obj is None else ["uploaded_at", "uploaded_by", "size", "note"]
+
+    def get_readonly_fields(self, request, obj=None):
+        return ["uploaded_at", "uploaded_by", "size"]
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.html = form.html_parsed
+            obj.uploaded_by = request.user
+        super().save_model(request, obj, form, change)
+
+    @admin.display(description="velikost")
+    def size(self, obj):
+        return f"{len(obj.html) // 1024} kB" if obj and obj.html else "-"

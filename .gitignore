@@ -167,3 +167,6 @@ cython_debug/
 
 *.sqlite3
 /media/*
+
+# časová osa jmenuje žijící lidi: v databázi (admin: Časová osa), ne v gitu
+apps/rodokmen/osa/index.html

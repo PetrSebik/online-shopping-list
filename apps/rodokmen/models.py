@@ -117,3 +117,27 @@ class VisitEvent(models.Model):
         ordering = ["-created_at", "-id"]
         verbose_name = "událost návštěvy"
         verbose_name_plural = "návštěvy (události)"
+
+
+class TimelinePage(models.Model):
+    """The animated family timeline page (osa/index.html) uploaded in the admin.
+
+    It names real (also living) people, so it must not live in the public git repository; like rodokmen.json it is stored in
+    the database. The newest upload is served at /rodokmen/<token>/osa/ (the images stay in apps/rodokmen/osa/img).
+    """
+
+    html = models.TextField("HTML časové osy")
+    note = models.CharField("poznámka", max_length=255, blank=True)
+    uploaded_at = models.DateTimeField("nahráno", auto_now_add=True)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, verbose_name="nahrál", null=True, blank=True, on_delete=models.SET_NULL
+    )
+
+    class Meta:
+        ordering = ["-uploaded_at", "-id"]
+        verbose_name = "časová osa"
+        verbose_name_plural = "časová osa"
+
+    @classmethod
+    def current(cls):
+        return cls.objects.first()
