@@ -369,3 +369,31 @@ class TimelineStoredInDatabaseTests(TestCase):
         r = self.client.get(f"/rodokmen/{link.token}/osa/")
         self.assertContains(r, "OSA-Z-DATABAZE")
         self.assertEqual(self.client.get(f"/rodokmen/{uuid.uuid4()}/osa/").status_code, 404)
+
+
+@override_settings(RODOKMEN_ID_SECRET="k" * 40)
+class OutsideTreePeopleTests(TestCase):
+    def test_names_outside_tree_only_for_logged_in(self):
+        from django.contrib.auth import get_user_model
+
+        from .models import OutsideTreePeople
+
+        OutsideTreePeople.objects.create(data={"osoby": {"zabcdef12": {"n": "Josef Tajný", "ex": "* 1. 1. 1970"}}})
+        self.assertEqual(self.client.get("/sebikove/mapa/plna/").status_code, 404)
+        u = get_user_model().objects.create_user("clen", password="x" * 12)
+        self.client.force_login(u)
+        r = self.client.get("/sebikove/mapa/plna/")
+        self.assertEqual(r.json()["osoby"]["zabcdef12"], {"n": "Josef Tajný", "ex": "* 1. 1. 1970"})
+        self.client.logout()
+        for url in ("/sebikove/", "/sebikove/mapa/", "/sebikove/rodokmen/"):
+            self.assertNotContains(self.client.get(url), "Josef Tajný")
+
+
+class RootRedirectTests(TestCase):
+    def test_root_goes_to_sebikove_and_admin_view_site_stays_on_shopping_list(self):
+        from django.contrib import admin
+
+        r = self.client.get("/")
+        self.assertEqual((r.status_code, r["Location"]), (302, "/sebikove/"))
+        self.assertEqual(admin.site.site_url, "/shopping/list/")
+        self.assertIn(self.client.get("/shopping/list/").status_code, (200, 302))   # the route exists

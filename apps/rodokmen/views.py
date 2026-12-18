@@ -11,7 +11,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
 from . import build, plna, tree
-from .models import ShareLink, TimelinePage, VisitEvent, ShortLink, TreeVersion
+from .models import OutsideTreePeople, ShareLink, TimelinePage, VisitEvent, ShortLink, TreeVersion
 
 # Animated timeline page of the Šebík family (copied unchanged from the rodokmen project, folder osa/).
 OSA_DIR = Path(__file__).resolve().parent / "osa"
@@ -304,6 +304,11 @@ def mapa_plna_view(request):
         raise Http404
     version = TreeVersion.current("sebik")
     data = plna.full_overlay(version.data, timezone.localdate().year) if version else {"osoby": {}, "zdroje": {}}
+    extra = OutsideTreePeople.current()
+    if extra:   # people outside the tree: only name + date, never overriding a person from the tree
+        for pid, e in ((extra.data or {}).get("osoby") or {}).items():
+            if isinstance(e, dict) and isinstance(e.get("n"), str):
+                data["osoby"].setdefault(pid, {"n": e["n"], "ex": e.get("ex") if isinstance(e.get("ex"), str) else None})
     response = JsonResponse(data, json_dumps_params={"ensure_ascii": False})
     response["Cache-Control"] = "private, no-store"
     response["Vary"] = "Cookie"

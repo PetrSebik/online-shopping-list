@@ -8,7 +8,7 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 
 from . import tree
-from .models import ShareLink, ShortLink, TimelinePage, TreeVersion, VisitEvent
+from .models import OutsideTreePeople, ShareLink, ShortLink, TimelinePage, TreeVersion, VisitEvent
 
 
 class UploadForm(forms.ModelForm):
@@ -227,3 +227,53 @@ class TimelinePageAdmin(admin.ModelAdmin):
     @admin.display(description="velikost")
     def size(self, obj):
         return f"{len(obj.html) // 1024} kB" if obj and obj.html else "-"
+
+
+class OutsideUploadForm(forms.ModelForm):
+    json_file = forms.FileField(label="mimo-strom-plna.json", help_text="Vyrobí `python3 nastroje/mapa.py --mimo-strom` (soubor zijici/mimo-strom-plna.json).")
+
+    class Meta:
+        model = OutsideTreePeople
+        fields = ["note"]
+
+    def clean_json_file(self):
+        try:
+            data = json.loads(self.cleaned_data["json_file"].read().decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as e:
+            raise forms.ValidationError(f"Soubor není platný JSON: {e}")
+        osoby = data.get("osoby") if isinstance(data, dict) else None
+        if not isinstance(osoby, dict) or not osoby:
+            raise forms.ValidationError('Čekám {"osoby": {id: {"n": jméno, "ex": datum}}}.')
+        bad = [k for k, v in osoby.items() if not (isinstance(v, dict) and isinstance(v.get("n"), str) and len(k) == 9 and k[0] == "z")]
+        if bad:
+            raise forms.ValidationError(f"Neplatné záznamy: {bad[:5]}")
+        self.data_parsed = {"osoby": {k: {"n": v["n"], "ex": v.get("ex")} for k, v in osoby.items()}}
+        return self.cleaned_data["json_file"]
+
+
+@admin.register(OutsideTreePeople)
+class OutsideTreePeopleAdmin(admin.ModelAdmin):
+    """Names of people on the map who are not in the tree; visible only to logged-in users. The newest upload is used."""
+
+    list_display = ["uploaded_at", "count", "note", "uploaded_by"]
+
+    def get_form(self, request, obj=None, **kwargs):
+        if obj is None:
+            kwargs["form"] = OutsideUploadForm
+        return super().get_form(request, obj, **kwargs)
+
+    def get_fields(self, request, obj=None):
+        return ["json_file", "note"] if obj is None else ["uploaded_at", "uploaded_by", "count", "note"]
+
+    def get_readonly_fields(self, request, obj=None):
+        return ["uploaded_at", "uploaded_by", "count"]
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.data = form.data_parsed
+            obj.uploaded_by = request.user
+        super().save_model(request, obj, form, change)
+
+    @admin.display(description="osob")
+    def count(self, obj):
+        return len((obj.data or {}).get("osoby") or {}) if obj else "-"

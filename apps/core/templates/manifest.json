@@ -2,7 +2,7 @@
     "name": "Home Hub",
     "short_name": "Home Hub",
     "description": "Shopping list, recipes, house construction tracker and time tracking in one place.",
-    "start_url": "/",
+    "start_url": "/shopping/list/",
     "scope": "/",
     "display": "standalone",
     "background_color": "#ffffff",

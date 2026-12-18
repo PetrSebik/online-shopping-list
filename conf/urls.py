@@ -21,9 +21,12 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.views.generic import RedirectView
 
+# Tlačítko „Zobrazit web“ v adminu vede pořád na nákupní seznam, ne na kořen (ten míří na /sebikove/)
+admin.site.site_url = "/shopping/list/"
+
 urlpatterns = [
     path("", include("apps.core.urls")),
-    path("", RedirectView.as_view(pattern_name="shopping_list", permanent=False), name="home"),
+    path("", RedirectView.as_view(url="/sebikove/", permanent=False), name="home"),   # kořen webu = úvodní stránka rodu Šebíků
     path("stavba", RedirectView.as_view(pattern_name="priority_list", permanent=False)),
     path("shop", RedirectView.as_view(pattern_name="shopping_list", permanent=False)),
     path("admin/", admin.site.urls),

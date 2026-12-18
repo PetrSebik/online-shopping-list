@@ -141,3 +141,27 @@ class TimelinePage(models.Model):
     @classmethod
     def current(cls):
         return cls.objects.first()
+
+
+class OutsideTreePeople(models.Model):
+    """Full names of people on the public map who are not in the family tree (registers of living people, land registry...).
+
+    Uploaded in the admin as JSON {"osoby": {<map id>: {"n": name, "ex": "* 2. 2. 1963" | null}}}; the keys are the same secret HMAC ids as in
+    the public map, so nothing here is reachable without being logged in (see views.mapa_plna_view). Never put this file in git.
+    """
+
+    data = models.JSONField("data")
+    note = models.CharField("poznámka", max_length=255, blank=True)
+    uploaded_at = models.DateTimeField("nahráno", auto_now_add=True)
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, verbose_name="nahrál", null=True, blank=True, on_delete=models.SET_NULL
+    )
+
+    class Meta:
+        ordering = ["-uploaded_at", "-id"]
+        verbose_name = "osoby mimo strom"
+        verbose_name_plural = "osoby mimo strom"
+
+    @classmethod
+    def current(cls):
+        return cls.objects.first()
