@@ -146,6 +146,9 @@
   #panel ul { margin: 0; padding-left: 18px; }
   #panel li { margin-bottom: 4px; }
   #panel .cite { color: #9a8f80; font-size: 12px; }
+  #panel .cite.conflict { color: #a0432d; }
+  #panel .cite a { color: inherit; }
+  #panel .cite .quote { font-style: italic; margin: 1px 0 3px 10px; }
   #panel a[data-goto] { color: var(--ink); text-decoration: underline; text-decoration-color: #d8ccb8; }
 
   /* mobil: kompaktní lišta, legenda v jednom posuvném řádku, detail jako spodní panel */
@@ -204,6 +207,7 @@
   .toolbar .seg button { border-radius: 0; margin-left: -1px; }
   .toolbar .seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
   .toolbar .seg button:last-child { border-radius: 0 6px 6px 0; }
+  .toolbar select#bsel { height: 30px; max-width: min(340px, 100%); padding: 0 8px; border: 1px solid #d8ccb8; border-radius: 6px; background: var(--paper); color: var(--ink); font: 600 13px system-ui, sans-serif; cursor: pointer; }
   .ftree { position: relative; }
   .ftree svg.flines { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
   .ftree .gl { position: absolute; left: 0; width: 84px; font: 600 11px/1.3 system-ui, sans-serif; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
@@ -227,7 +231,13 @@
   .fc.kid { --c: #ddd2c0; background: #f7f3ec; padding: 5px 8px; }
   .fc.kid .fn { font-size: 13px; color: #5c5348; }
   .fc.hyp .fn::after { content: " ?"; color: var(--q); font-weight: 600; }
-  .fc.new { box-shadow: 0 0 0 2px var(--new), 0 1px 2px rgba(60,40,20,.06); }
+  /* štítky poslední aktualizace (meta.changes, posledních 12 h) */
+  .chg { position: absolute; top: -15px; left: 8px; z-index: 2; padding: 1px 7px; border-radius: 8px; font: 600 10.5px/1.4 system-ui, sans-serif; color: #fff; background: var(--chg); pointer-events: none; }
+  .chg-add { --chg: #2f6f9f; } .chg-mod { --chg: #8a6a1f; }
+  :is(.card, .fc):is(.chg-add, .chg-mod):not(.sel, .hit) { box-shadow: 0 0 0 2px var(--chg); }
+  .fc:is(.chg-add, .chg-mod) { overflow: visible; }
+  svg.branch .blab .chgt { fill: var(--chg); font-size: 11px; font-weight: 600; }
+  #panel .chgl { list-style: none; padding: 0; } #panel .chgl li { margin: 0 0 8px; } #panel .chgl .t { display: inline-block; width: 46px; color: var(--muted); }
   .fc.sel { box-shadow: 0 0 0 2.5px var(--ink); }
   .fc.hit { box-shadow: 0 0 0 3px #d9a441; }
   .ftree .mx { position: absolute; transform: translateX(-50%); font: 11px/1 system-ui, sans-serif; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -248,9 +258,11 @@
 <div class="toolbar">
   <div class="legend" id="legend"></div>
   <span class="seg"><button id="m-tree" class="wide on" title="Vývod: moji předci">Předci</button><button id="m-fam" class="wide" title="Klasický rodokmen shora dolů: páry a jejich děti">Rodokmen</button><button id="bmode" class="wide" title="Všichni nositelé příjmení v otcovské linii na časové ose">Rod v čase</button></span>
+  <select id="bsel" aria-label="Větev rodu" title="Která větev se zobrazí (v závorce počet lidí ve stromě)" hidden></select>
   <a class="tlink" href="osa/index.html" title="Animovaný příběh rodu Šebíků na starých mapách">Časová osa Šebíků →</a>
   <span style="margin-left:auto" title="Táhněte myší pro posun · Ctrl + kolečko = zoom · klik na kartu = detail">ⓘ</span>
   <button id="zout" title="Oddálit">−</button><button id="zin" title="Přiblížit">+</button><button id="zreset" class="wide">100 %</button><button id="zfit" class="wide">Celý strom</button><button id="expall" class="wide" title="Rozbalit všechny větve">Rozbalit vše</button><button id="colall" class="wide" title="Sbalit zpět na rodiče">Sbalit</button>
+  <button id="updb" class="wide" title="Kdo přibyl a kdo se změnil za posledních 12 hodin" hidden></button>
   <input id="search" type="search" placeholder="Hledat osobu…" autocomplete="off">
 </div>
 <div class="viewport" id="vp"><div class="canvas" id="cv"></div><div class="canvas" id="bcv" hidden></div><div class="canvas" id="fcv" hidden></div></div>
@@ -266,6 +278,15 @@
   const unions = D.unions || [];
   for (const [id, p] of Object.entries(P)) p.id = id;
   const get = id => (id && P[id] && !P[id].hidden) ? P[id] : null;
+
+  // kdo je nový nebo změněný za posledních CHH hodin před otevřením stránky (časy zapisuje build.py do meta.changes)
+  const CHH = 12, CH = {};
+  for (const [id, c] of Object.entries(meta.changes || {})) {
+    const ta = Date.parse(c.added || '') || 0, tc = Date.parse(c.changed || '') || 0, lim = Date.now() - CHH * 36e5;
+    if (ta >= lim) CH[id] = { cls: 'chg-add', t: 'nové', at: Math.max(ta, tc) };
+    else if (tc >= lim) CH[id] = { cls: 'chg-mod', t: 'změněno', at: tc };
+  }
+  const chgBadge = id => CH[id] ? `<span class="chg ${CH[id].cls}">${CH[id].t}</span>` : '';
 
   /* ---------- formátování ---------- */
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -423,7 +444,8 @@
     const cls = ['card'];
     if (gen === 0) cls.push('root');
     if (hyp) cls.push('hyp');
-    if (meta.newSince && p.updated && p.updated >= meta.newSince) cls.push('new');
+    if (CH[p.id]) cls.push(CH[p.id].cls);
+    else if (!meta.changes && meta.newSince && p.updated && p.updated >= meta.newSince) cls.push('new');
     // vždy stejné pořadí: narození, úmrtí (s věkem), povolání, bydliště, sňatek
     // na kartě bez dlouhých vložek v závorkách (doslovné citace z matrik zůstanou v detailu)
     const roles = [...new Set((p.occupation || []).map(o => splitOcc(o.text).role.replace(/\s*\([^)]{16,}\)/g, '')))];
@@ -441,6 +463,7 @@
     const firstCite = (p.birth?.cite || p.baptism?.cite || [])[0];
     const style = line ? ` style="--c: ${esc(LINES[line]?.color || '')}"` : '';
     return `<div class="${cls.join(' ')}" data-id="${esc(p.id)}" data-gen="${gen}"${style}>`
+      + chgBadge(p.id)
       + (hasP ? '<button class="tg" data-tg title="Rozbalit / sbalit předky"></button>' : '')
       + (p.status === 'verified' ? '<span class="ver" title="ověřeno z matrik">✓</span>' : '')
       + `<p class="name">${nameHtml(p)}</p>`
@@ -528,20 +551,40 @@
     + `<span style="--c: var(--q)">? = nejisté nebo neznámé</span>`
     + `<span class="tick"><b>✓</b> ověřeno z matrik</span>`
     + (Object.values(P).some(p => p.parentsUncertain) ? `<span class="tick"><i class="dash"></i>pravděpodobné, nepotvrzené pokračování</span>` : '')
-    + (meta.newSince ? `<span style="--c: var(--new)">zvýrazněno = doplněno od ${esc(fmtDate(meta.newSince))}</span>` : '');
+    + (!meta.changes && meta.newSince ? `<span style="--c: var(--new)">zvýrazněno = doplněno od ${esc(fmtDate(meta.newSince))}</span>` : '');
 
   /* ---------- detail osoby ---------- */
   const panel = document.getElementById('panel'), pbody = document.getElementById('pbody');
   const STATUS = { verified: 'Ověřeno z matrik', family: 'Podle rodiny', hypothesis: 'Hypotéza' };
-  const cites = list => (list || []).map(c => `<div class="cite">${citeText(c)}</div>`).join('');
+  const ROLE = { indirect: 'nepřímý doklad', conflict: 'odporuje' };
+  const safeUrl = u => /^https?:\/\//.test(u || '') ? u : '';
+  const cites = list => (list || []).map(c => `<div class="cite${c.role === 'conflict' ? ' conflict' : ''}">${citeText(c)}`
+    + (ROLE[c.role] ? ` <em>(${ROLE[c.role]})</em>` : '')
+    + (safeUrl(c.url) ? ` · <a href="${esc(safeUrl(c.url))}" target="_blank" rel="noopener">sken</a>` : '')
+    + (c.quote ? `<div class="quote">„${esc(c.quote)}“</div>` : '')
+    + (c.note ? `<div class="quote">${md(c.note)}</div>` : '') + `</div>`).join('');
   // jeden řádek detailu: vlevo popisek/datum, vpravo hlavní text, místo, poznámka, citace
   const row = (left, main, place, extra = '') => `<div class="rl">${left}</div><div class="rc">${main}${place ? `<div class="pl">${place}</div>` : ''}${extra}</div>`;
   const evRow = (label, ev, after = '') => {
     if (!ev) return '';
     const d = ev.date ? `<b>${esc(fmtDate(ev.date, ev.dateQual))}</b>` + (unc(ev, 'date') ? ' ' + Q : '') : `datum ${Q}`;
     const pl = ev.place ? esc(ev.place) + (unc(ev, 'place') ? ' ' + Q : '') : '';
-    return row(label, d + after, pl, (ev.note ? `<small>${md(ev.note)}</small>` : '') + cites(ev.cite));
+    return row(label, d + after, pl, (ev.note ? `<small>${md(ev.note)}</small>` : '') + witnesses(ev.witnesses) + cites(ev.cite));
   };
+  const WROLE = { godparent: 'Kmotři', witness: 'Svědci', officiant: 'Oddávající', informant: 'Hlásil', other: 'Další' };
+  const witnesses = list => {
+    const by = {};
+    for (const w of list || []) {
+      const q = w.person ? get(w.person) : null;
+      const who = q ? link(q) + (w.name ? ` <small>(v zápisu: ${esc(w.name)})</small>` : '') : esc(w.name || w.person || '?');
+      (by[w.role] = by[w.role] || []).push(who + (w.note ? ` <small>(${md(w.note)})</small>` : ''));
+    }
+    return Object.keys(WROLE).filter(r => by[r]).map(r => `<div class="wit"><small>${WROLE[r]}: ${by[r].join(', ')}</small></div>`).join('');
+  };
+  const LIKE = { possible: 'možné', probable: 'pravděpodobné', unlikely: 'nepravděpodobné' };
+  const altParents = list => (list || []).map(a => `<div class="cite">${LIKE[a.likelihood || 'possible']} napojení: `
+    + [a.father, a.mother].filter(Boolean).map(i => get(i) ? link(get(i)) : esc(i)).join(' a ')
+    + ` – ${md(a.why)}${cites(a.cite)}</div>`).join('');
   const rows = s => s ? `<div class="rows">${s}</div>` : '';
   const partnerLabel = x => typeof x === 'string' ? (get(x) ? link(get(x)) : esc(x)) : x ? esc(x.name) + (x.note ? ` <small>(${md(x.note)})</small>` : '') : Q;
   let selected = null, selId = null;
@@ -556,7 +599,7 @@
       const m = u?.marriage;
       return row(m ? '⚭ ' + (m.date ? esc(fmtDate(m.date, m.dateQual)) : Q) : 'partner',
         `<b>${partnerLabel(other)}</b>`, m?.place ? esc(m.place) : '',
-        (u?.note ? `<small>${md(u.note)}</small>` : '') + cites(m?.cite)
+        (u?.note ? `<small>${md(u.note)}</small>` : '') + witnesses(m?.witnesses) + cites(m?.cite) + cites(u?.cite)
         + (kids.length ? `<div>Děti: ${kids.map(k => link(k) + (k.birth?.date ? ` <small>${year(k.birth.date)}</small>` : '')).join(', ')}</div>` : ''));
     }).join('');
     // povolání a bydliště jako časová osa: vlevo rok/datum, vpravo profese a místo
@@ -572,10 +615,11 @@
       + sec('Životní data', rows(evRow('Narození', p.birth) + evRow('Křest', p.baptism)
           + evRow('Úmrtí', p.death, age ? ` <span class="age">(${age})</span>` : '') + evRow('Pohřeb', p.burial)))
       + sec('Povolání', rows(occ)) + sec('Bydliště', rows(res))
-      + sec('Rodiče', parents.length ? parents.map(link).join(' a ') + (p.parentsUncertain ? ` <div class="cite">Napojení na rodiče je pravděpodobné, ale nepotvrzené.</div>` : '') : '')
+      + sec('Rodiče', (parents.length ? parents.map(link).join(' a ') + (p.parentsUncertain ? ` <div class="cite">Napojení na rodiče je pravděpodobné, ale nepotvrzené.</div>` : '') + cites(p.parentsCite) : '') + altParents(p.parentsAlt))
       + (hypOf[p.id] ? `<p class="cite">Patří k pravděpodobnému, ale nepotvrzenému pokračování větve.</p>` : '')
       + sec('Partneři a děti', rows(fams))
       + sec('Sourozenci', sibs.map(link).join(', '))
+      + sec('Další doklady', cites(p.cite))
       + sec('Poznámky', ul([...(p.summary ? [`<li>${md(p.summary)}</li>`] : []), ...(p.notes || []).map(n => `<li>${md(n)}</li>`)]))
       + `<p class="cite" style="margin-top:22px">${p.updated ? `Naposledy upraveno ${esc(fmtDate(p.updated))} · ` : ''}<span class="pid">${esc(p.id)}</span></p>`;
     panel.classList.add('open'); panel.setAttribute('aria-hidden', 'false');
@@ -586,10 +630,24 @@
     document.querySelector(`.brow[data-goto="${CSS.escape(id)}"]`)?.classList.add('sel');
     selId = id;
     const fc = document.querySelector(`.fc[data-goto="${CSS.escape(id)}"]`);
-    if (fc) { fc.classList.add('sel'); if (!fc.closest('[hidden]')) revealCard(fc); }
+    if (fc) { fc.classList.add('sel'); if (mode === 'fam' && branchOf(fc) >= 0) showBranch(branchOf(fc)); if (!fc.closest('[hidden]')) revealCard(fc); }
   };
   const close = () => { panel.classList.remove('open'); panel.setAttribute('aria-hidden', 'true'); selected?.classList.remove('sel'); selected = null; selId = null; document.querySelectorAll('.fc.sel').forEach(r => r.classList.remove('sel')); };
   panel.querySelector('.close').onclick = close;
+  {
+    const ids = cls => Object.keys(CH).filter(i => CH[i].cls === cls && get(i)).sort((x, y) => CH[y].at - CH[x].at).map(get);
+    const add = ids('chg-add'), mod = ids('chg-mod'), b = document.getElementById('updb');
+    b.hidden = !(add.length + mod.length);
+    b.textContent = `Posledních ${CHH} h (${add.length + mod.length})`;
+    const hm = t => new Date(t).toLocaleTimeString('cs-CZ', { hour: 'numeric', minute: '2-digit' });
+    const list = (h, a) => a.length ? `<h3>${h} (${a.length})</h3><ul class="chgl">` + a.map(p =>
+      `<li><small class="t">${hm(CH[p.id].at)}</small>${link(p)} <small>${lifeSpan(p) || ''}</small></li>`).join('') + '</ul>' : '';
+    b.onclick = () => {
+      close();
+      pbody.innerHTML = `<h2>Změny za posledních ${CHH} hodin</h2>` + list('Noví', add) + list('Změnění', mod);
+      panel.classList.add('open'); panel.setAttribute('aria-hidden', 'false');
+    };
+  }
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
   document.addEventListener('click', e => {
     if (justDragged) return;
@@ -658,10 +716,14 @@
   const FAM = founder?.surname || '';
   while (founder && get(founder.father)?.surname === FAM) founder = get(founder.father);
   const bbtn = document.getElementById('bmode');
-  // meta.branch: { title, until: [id…] } – u osob v „until“ větev končí (jejich děti se nekreslí)
-  const BR = meta.branch || {}, UNTIL = new Set(BR.until || []);
+  // meta.branch: { title, until: [id…] } – u osob v „until“ větev ve veřejné verzi končí (jejich děti se nekreslí); soukromý strom kreslí i dnešní generace
+  const BR = meta.branch || {}, UNTIL = new Set((meta.public && BR.until) || []);
   const bLabel = BR.title || (FAM ? `Větev ${FAM}ů` : 'Větev rodu');
   if (!founder) bbtn.hidden = true;
+  // větve v pohledu „Rodokmen“: hlavní strom + samostatné (nenapojené) větve z meta.branch.extra; vidět je vždy jedna
+  const FTREES = founder ? [{ fd: founder, label: BR.label || bLabel }]
+    .concat((BR.extra || []).map(e => ({ e, fd: get(e.founder), label: e.label || e.title })).filter(x => x.fd)) : [];
+  const FOUNDERS = new Set(FTREES.map(t => t.fd.id));
 
   const buildBranch = () => {
     const NOW = new Date().getFullYear();
@@ -779,7 +841,7 @@
       }
       const lx = b.y != null ? X(b.y) + 2 : LP;
       const span = lifeSpan(p) || (b.est && !b.guess ? `cca ${Math.round(b.y)}` : '');
-      const label = `<text class="blab" x="${lx}" y="${y - 6}">${esc(p.given || '?')}${p.parentsUncertain ? ' <tspan fill="var(--q)">?</tspan>' : ''} <tspan class="yr">${esc(span)}</tspan></text>`;
+      const label = `<text class="blab" x="${lx}" y="${y - 6}">${esc(p.given || '?')}${p.parentsUncertain ? ' <tspan fill="var(--q)">?</tspan>' : ''} <tspan class="yr">${esc(span)}</tspan>${CH[p.id] ? ` <tspan class="chgt ${CH[p.id].cls}">${CH[p.id].t}</tspan>` : ''}</text>`;
       const tip = `<title>${esc(nameText(p))}${span ? ' · ' + esc(span) : ''}${b.est ? ' · narození jen odhadnuto' : ''}</title>`;
       bars.push(`<g class="brow${kind === 'dl' ? ' dl' : ''}" data-goto="${esc(p.id)}">${tip}<rect class="hov" x="0" y="${y - 20}" width="${W}" height="${RH}"/>${bar}${label}</g>`);
     });
@@ -812,6 +874,7 @@
 
     const personCard = (p, kind, attrs = '') => (x, y) => {
       const cls = ['fc', kind];
+      if (CH[p.id]) cls.push(CH[p.id].cls);
       if (hypOf[p.id] || p.parentsUncertain) cls.push('hyp');
       const span = lifeSpan(p);
       const age = p.death ? ageAt(bOf(p), p.death) : '';
@@ -830,7 +893,7 @@
           + (info ? `<div class="fo" title="${esc(info)}">${esc(info)}</div>` : '');
       }
       return `<div class="${cls.join(' ')}" data-goto="${esc(p.id)}"${attrs} style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">`
-        + (p.status === 'verified' ? '<span class="ver" title="ověřeno z matrik">✓</span>' : '') + body + '</div>';
+        + chgBadge(p.id) + (p.status === 'verified' ? '<span class="ver" title="ověřeno z matrik">✓</span>' : '') + body + '</div>';
     };
     const partnerCard = other => {
       if (typeof other === 'string' && get(other)) return personCard(get(other), 'sp');
@@ -910,7 +973,7 @@
         if (it === 'self') { selfX = tx; tx += w + CGAP; } else { pos.set(it, tx); tx += W + CGAP; }
       }
       const kind = direct.has(p.id) ? 'dl' : kid ? 'kid' : leaf ? 'leaf' : 'm';
-      items.push({ k: 'card', x: selfX, d: 0, f: personCard(p, kind, p === founder ? ' data-founder' : '') });
+      items.push({ k: 'card', x: selfX, d: 0, f: personCard(p, kind, FOUNDERS.has(p.id) ? ' data-founder' : '') });
       ext(contour, 0, selfX, selfX + w);
       for (const s of sps) {
         let dropX, dropOff;
@@ -968,20 +1031,24 @@
       return `<div class="gl" style="top:${TOP + d * RH + 4}px">${ROM[d] || d + 1}. generace${range ? `<small>nar. ${range}</small>` : ''}</div>`;
     }).join('');
     const dl = LINES.father?.color || '#3f5d4a';
+    const total = new Set(cards.map(c => c.match(/data-goto="([^"]+)"/)?.[1]).filter(Boolean)).size;
     const head = extra
-      ? `<div class="bhead bextra"><h2>${esc(extra.title || ('Větev od ' + nameText(fd)))}</h2><span>${mine.size} osob</span>`
+      ? `<div class="bhead bextra"><h2>${esc(extra.title || ('Větev od ' + nameText(fd)))}</h2><span>${total} osob, z toho ${mine.size} pokrevních</span>`
         + (extra.note ? `<span>${md(extra.note)}</span>` : '') + `<span class="kd">nepotvrzené napojení</span></div>`
       : `<div class="bhead"><h2>${esc(bLabel)}</h2>`
-      + `<span>${mine.size} potomků od ${esc(nameText(fd))}${UNTIL.size ? ' · dál než ' + [...UNTIL].map(i => get(i)).filter(Boolean).map(p => esc(p.given + ' ' + year(bOf(p)?.date))).join(', ') + ' se nekreslí' : ''}</span>`
+      + `<span>${total} osob, z toho ${mine.size} potomků od ${esc(nameText(fd))}${UNTIL.size ? ' · dál než ' + [...UNTIL].map(i => get(i)).filter(Boolean).map(p => esc(p.given + ' ' + year(bOf(p)?.date))).join(', ') + ' se nekreslí' : ''}</span>`
       + `<span class="kk" style="--c:${dl};--b:#fbfdf9">přímá linie</span><span class="kk" style="--c:var(--unk);--b:var(--paper)">potomci</span>`
       + `<span class="kk" style="--c:#d8ccb8;--b:#fdfbf6">manžel / manželka</span><span class="kk" style="--c:#ddd2c0">zemřeli v dětství</span>`
       + `<span class="kd">nepotvrzené napojení na otce</span></div>`;
-    return head + `<div class="ftree" style="width:${totalW}px;height:${totalH}px;--dl:${esc(dl)}">${gl}`
+    return { total, html: head + `<div class="ftree" style="width:${totalW}px;height:${totalH}px;--dl:${esc(dl)}">${gl}`
       + `<svg class="flines" width="${totalW}" height="${totalH}"><style>path{fill:none;stroke:#b9a98f;stroke-width:1.5}path.dl{stroke:${esc(dl)};stroke-width:2.5}path.q{stroke:#a8752e;stroke-dasharray:5 4;stroke-width:2}</style>${lines.join('')}</svg>`
-      + marks.join('') + cards.join('') + '</div>';
+      + marks.join('') + cards.join('') + '</div>' };
     };
-    const extras = (BR.extra || []).map(e => ({ e, fd: get(e.founder) })).filter(x => x.fd && !x.fd.hidden);
-    return renderTree(founder) + extras.map(({ e, fd }) => '<div class="bsep"></div>' + renderTree(fd, e)).join('');
+    return FTREES.map((t, i) => {
+      const { total, html } = renderTree(t.fd, t.e);
+      t.total = total;
+      return `<section class="fbranch" data-i="${i}" hidden>${html}</section>`;
+    }).join('');
   };
 
   const tcv = document.getElementById('cv'), bcv = document.getElementById('bcv'), fcv = document.getElementById('fcv');
@@ -993,16 +1060,41 @@
   const MBTN = { tree: document.getElementById('m-tree'), fam: fbtn, time: bbtn };
   const built = {};
   let mode = 'tree';
+  // výběr větve: #rod = hlavní strom, #rod=<id zakladatele> = samostatná větev
+  const bsel = document.getElementById('bsel');
+  let branchNo = Math.max(0, FTREES.findIndex(t => '#rod=' + t.fd.id === location.hash));
+  const famHash = () => branchNo ? '#rod=' + FTREES[branchNo].fd.id : '#rod';
+  const branchOf = el => { const b = el?.closest('.fbranch'); return b ? +b.dataset.i : -1; };
+  const showBranch = i => {
+    branchNo = i; bsel.value = i;
+    fcv.querySelectorAll('.fbranch').forEach(b => { b.hidden = +b.dataset.i !== i; });
+    if (mode === 'fam') history.replaceState(null, '', famHash());
+  };
+  const initFamily = () => {
+    fcv.innerHTML = buildFamily(); built.fam = true;
+    bsel.innerHTML = FTREES.map((t, i) => `<option value="${i}">${esc(t.label)} (${t.total})</option>`).join('');
+    showBranch(branchNo);
+  };
+  const centerFamily = el => {
+    const c = el || fcv.querySelector('.fbranch:not([hidden]) .fc[data-founder]');
+    vp.scrollLeft = 0; vp.scrollTop = 0;
+    if (!c) return;
+    const v = vp.getBoundingClientRect(), r = c.getBoundingClientRect();
+    vp.scrollLeft = r.left - v.left - (v.width - r.width) / 2;
+    if (el) vp.scrollTop = r.top - v.top - (v.height - r.height) / 2;
+  };
+  bsel.onchange = () => { showBranch(+bsel.value); centerFamily(); };
   const setMode = m => {
     if (m === 'time' && !built.time) { bcv.innerHTML = buildBranch(); built.time = true; }
-    if (m === 'fam' && !built.fam) { fcv.innerHTML = buildFamily(); built.fam = true; }
+    if (m === 'fam' && !built.fam) initFamily();
     mode = m;
     for (const [k, c] of Object.entries(CANV)) c.hidden = k !== m;
     for (const [k, b] of Object.entries(MBTN)) b.classList.toggle('on', k === m);
     // každý pohled má vlastní zoom
     cv.dataset.z = z; cv = CANV[m]; z = +(cv.dataset.z || (m === 'fam' ? 0.75 : 1)); cv.style.zoom = z; rb.textContent = Math.round(z * 100) + ' %';
     ['expall', 'colall'].forEach(i => { document.getElementById(i).hidden = m !== 'tree'; });
-    history.replaceState(null, '', m === 'time' ? '#vetev' : m === 'fam' ? '#rod' : location.pathname + location.search);
+    bsel.hidden = m !== 'fam' || FTREES.length < 2;
+    history.replaceState(null, '', m === 'time' ? '#vetev' : m === 'fam' ? famHash() : location.pathname + location.search);
     vp.scrollLeft = 0; vp.scrollTop = 0;
     const v = vp.getBoundingClientRect();
     // strom zpět na vybranou osobu nebo na kořen
@@ -1010,8 +1102,8 @@
     // rodokmen: na vybranou osobu, jinak zakladatel nahoře uprostřed
     if (m === 'fam') {
       const sel = selId && fcv.querySelector(`.fc[data-goto="${CSS.escape(selId)}"]`);
-      const c = sel || fcv.querySelector('.fc[data-founder]');
-      if (c) { const r = c.getBoundingClientRect(); vp.scrollLeft = r.left - v.left - (v.width - r.width) / 2; if (sel) vp.scrollTop = r.top - v.top - (v.height - r.height) / 2; }
+      if (sel) showBranch(branchOf(sel));
+      centerFamily(sel);
     }
   };
   for (const [k, b] of Object.entries(MBTN)) b.onclick = () => setMode(k);
@@ -1019,28 +1111,44 @@
   if (meta.public) {
     MBTN.tree.hidden = true;
     document.getElementById('legend').hidden = true;
-    document.querySelector('a.tlink').hidden = true;
+    // místo časové osy (soukromá) odkaz na veřejnou mapu; lokálně vedle souboru, na webu /sebikove/mapa/ (rodokmen je na /sebikove/rodokmen/)
+    const tl = document.querySelector('a.tlink');
+    tl.href = location.protocol === 'file:' ? 'mapa-verejna.html' : '../mapa/';   // web: /sebikove/rodokmen/ → /sebikove/mapa/
+    tl.textContent = 'Mapa Šebíků v čase →';
+    tl.title = 'Kde žili Šebíkové v minulých stoletích';
+    // anonymní statistika: jen "stránka otevřena" s náhodným ID karty, bez IP a cookies (admin webu → Návštěvy)
+    try { if (/^https?:$/.test(location.protocol)) { let sid = sessionStorage.getItem('sid');
+      if (!sid) { sid = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); sessionStorage.setItem('sid', sid); }
+      navigator.sendBeacon('../t/', new Blob([JSON.stringify({sid, page: 'rodokmen', kind: 'open', detail: '', mobile: innerWidth < 700,
+        ref: (document.referrer.match(/^https?:\/\/([^\/:]+)/) || [])[1] || ''})], {type: 'text/plain'})); } } catch (e) {}
     if (founder) setMode(location.hash === '#vetev' ? 'time' : 'fam');
   }
   else if (founder && location.hash === '#vetev') setMode('time');
-  else if (founder && location.hash === '#rod') setMode('fam');
+  else if (founder && /^#rod(=|$)/.test(location.hash)) setMode('fam');
 
   /* ---------- hledání ---------- */
   const fold = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   const search = document.getElementById('search');
   search.addEventListener('input', () => {
     const q = fold(search.value.trim());
-    let first = null;
+    let first = null, other = null;
     document.querySelectorAll('.card[data-id], .brow[data-goto], .fc[data-goto]').forEach(c => {
       const p = P[c.dataset.id || c.dataset.goto];
-      if (c.closest('[hidden]')) { c.classList.remove('hit'); return; }
       const hit = q.length >= 2 && fold(nameText(p) + ' ' + p.id).includes(q);
+      if (c.closest('[hidden]')) {
+        // shoda v jiné větvi rodokmenu: zvýraznit a přepnout na ni, když v zobrazené nikdo není
+        const inFam = mode === 'fam' && c.closest('.fbranch');
+        c.classList.toggle('hit', !!(inFam && hit));
+        if (inFam && hit && !other) other = c;
+        return;
+      }
       c.classList.toggle('hit', hit);
       if (hit && !first) first = c;
     });
+    if (!first && other) { showBranch(branchOf(other)); first = other; }
     if (first) { expandTo(first); revealCard(first); }
   });
-  search.addEventListener('keydown', e => { if (e.key === 'Enter') { const h = document.querySelector('.card.hit, .brow.hit, .fc.hit'); if (h) open(h.dataset.id || h.dataset.goto); } });
+  search.addEventListener('keydown', e => { if (e.key === 'Enter') { const h = [...document.querySelectorAll('.card.hit, .brow.hit, .fc.hit')].find(x => !x.closest('[hidden]')); if (h) open(h.dataset.id || h.dataset.goto); } });
 })();
 </script>
 </body>

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Šebíkové – příběh jednoho rodu</title>
+<meta name="description" content="Stránka pro všechny, kdo se chtějí dozvědět víc o svých předcích z rodu Šebíků: rodokmen, mapa, kde Šebíkové žili, a doložené zápisy z matrik.">
+<meta property="og:title" content="Šebíkové – příběh jednoho rodu">
+<meta property="og:description" content="Kde žili Šebíkové, odkud pocházíme a kolik nás bylo. Rodokmen a mapa v čase.">
+<meta property="og:type" content="website">
+<style>
+:root{--bg:#f6f1e7;--paper:#fcfaf4;--ink:#2b2620;--mut:#7d7466;--line:#e4dccb;--green:#3f5d4a;--green2:#2f4738;--tan:#b0874f}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 Georgia,"Times New Roman",serif}
+a{color:var(--green)}
+.hero{position:relative;overflow:hidden;background:linear-gradient(160deg,#3f5d4a 0%,#2f4738 100%);color:#f6f1e7;padding:clamp(48px,10vw,110px) 20px clamp(56px,11vw,120px)}
+.hero:before{content:"";position:absolute;inset:0;opacity:.09;background:
+ radial-gradient(circle at 12% 22%,#fff 0 2px,transparent 3px),radial-gradient(circle at 30% 70%,#fff 0 2px,transparent 3px),
+ radial-gradient(circle at 55% 30%,#fff 0 2px,transparent 3px),radial-gradient(circle at 78% 64%,#fff 0 2px,transparent 3px),
+ radial-gradient(circle at 90% 20%,#fff 0 2px,transparent 3px);background-size:420px 260px}
+.hero .in{position:relative;max-width:760px;margin:0 auto;padding:0 20px}
+.kicker{font:600 12px/1 system-ui,sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#d8c9a6;margin:0 0 18px}
+h1{font-weight:400;font-size:clamp(40px,9vw,76px);line-height:1.02;margin:0 0 18px;letter-spacing:-.01em}
+.lead{font-size:clamp(18px,2.6vw,22px);line-height:1.5;color:#e9e1cf;margin:0;max-width:34em}
+main{max-width:760px;margin:0 auto;padding:0 20px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:clamp(22px,4vw,34px);margin:-46px 0 0;position:relative;box-shadow:0 10px 30px rgba(60,45,20,.08)}
+.card p{margin:0 0 1em}
+.card p:last-of-type{margin-bottom:0}
+.sign{font-style:italic;color:var(--mut);margin-top:1.2em!important}
+.btns{display:flex;flex-wrap:wrap;gap:12px;margin:26px 0 0}
+.btn{display:inline-flex;align-items:center;gap:8px;font:600 16px/1.2 system-ui,sans-serif;text-decoration:none;padding:14px 22px;border-radius:999px;border:1.5px solid var(--green);color:var(--green);background:transparent;transition:.15s}
+.btn:hover{background:#eef2ec}
+.btn.main{background:var(--green);color:#fff;box-shadow:0 4px 14px rgba(63,93,74,.3)}
+.btn.main:hover{background:var(--green2)}
+h2{font-weight:400;font-size:clamp(24px,4vw,30px);margin:56px 0 6px}
+.sub{color:var(--mut);font-size:15px;margin:0 0 22px;font-family:system-ui,sans-serif}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.fact{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:18px 18px 16px}
+.fact b{display:block;font-weight:400;font-size:clamp(34px,6vw,44px);line-height:1.05;color:var(--green);letter-spacing:-.01em}
+.fact span{display:block;margin-top:8px;font:14.5px/1.4 system-ui,sans-serif;color:var(--ink)}
+.fact small{display:block;margin-top:6px;font:12.5px/1.4 system-ui,sans-serif;color:var(--mut)}
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:6px}
+.how div{padding:16px 18px;border-left:3px solid var(--tan);background:var(--paper);border-radius:0 10px 10px 0;font:15px/1.5 system-ui,sans-serif}
+.how b{display:block;font:600 16px/1.3 Georgia,serif;margin-bottom:4px}
+footer{max-width:760px;margin:60px auto 0;padding:28px 20px 48px;color:var(--mut);font:13.5px/1.6 system-ui,sans-serif;border-top:1px solid var(--line)}
+@media (max-width:560px){.facts{grid-template-columns:repeat(2,1fr);gap:10px}.fact{padding:14px 14px 12px}.fact span{font-size:13.5px}}
+@media (max-width:520px){body{font-size:16.5px}.btn{width:100%;justify-content:center}.card{margin-top:-34px}}
+</style>
+</head>
+<body>
+<header class="hero"><div class="in">
+  <p class="kicker">Rod Šebíků</p>
+  <h1>Šebíkové</h1>
+  <p class="lead">Kdo jsme, odkud pocházíme a kde všude naši předci žili. Příběh jednoho rodu, zapsaný ve starých knihách a poskládaný zpátky dohromady.</p>
+</div></header>
+<main>
+  <section class="card">
+    <p>Jmenuji se <b>Petr Šebík</b> a jsem jedním z mnoha Šebíků. Skládám dohromady, odkud se náš rod vzal, kde všude žil a kdo k němu patřil.</p>
+    <p>Tuhle stránku jsem postavil pro <b>všechny, kdo se chtějí dozvědět víc o svých předcích z rodu Šebíků</b>. Najdeš tu mapu, na které se dá sledovat, jak se jméno Šebík za víc než tři sta let rozšířilo po celé zemi. Opírám se hlavně o matriční zápisy a archivní dokumenty, a co se zatím nepodařilo ověřit, je u osoby jasně označené.</p>
+    <p>Jestli neseš stejné jméno, nebo ho nesla tvoje babička, snad tu najdeš známou vesnici, příbuzné nebo aspoň místo, odkud to všechno začalo.</p>
+    <div class="btns">
+      <a class="btn main" href="mapa/">Mapa Šebíků v čase&nbsp;→</a>
+    </div>
+  </section>
+
+  <h2>Co už o nás víme</h2>
+  <p class="sub">Čísla z mého bádání, průběžně se doplňují.</p>
+  <div class="facts">
+    {{FACTS}}
+  </div>
+
+  <h2>Jak to funguje</h2>
+  <div class="how">
+    <div><b>Mapa v čase</b>Posuvníkem měníš rok a vidíš, v kterých okresech Šebíkové žili. Kliknutím na okres nebo na osobu zjistíš víc, a když najdeš sebe nebo svou rodinu, můžeš si strom vycentrovat na vybranou osobu.</div>
+    <div><b>Zdroje</b>U osob jsou odkazy na matriční zápisy, kde se dají přečíst originály. Údaje označené jako domněnka mají jiný původ: pocházejí z veřejných rodokmenů jiných badatelů, ze statistik nebo rejstříků a zatím je nepotvrdil zápis v matrice ani žijící potomek. Vycházejí ze skutečných zdrojů, jen je potřeba je ještě ověřit.</div>
+  </div>
+</main>
+<footer>
+  Žijící lidé a osoby narozené po roce 1925 jsou ve veřejné mapě jen anonymně: iniciála, věková dekáda a okres, nikdy adresa.
+  Web si anonymně zapisuje, které stránky, osoby a okresy se prohlížejí (bez IP adresy, bez cookies a bez možnosti poznat, kdo jsi), jen aby bylo vidět, co lidi zajímá. Odkazy ze stránky se dají sdílet; po kliknutí na „Sdílet“ v mapě vznikne krátký odkaz na přesně ten pohled, který máš otevřený.
+</footer>
+<script>
+// anonymní statistika: jen "stránka otevřena" s náhodným ID karty (bez IP a bez cookies), viz admin „Návštěvy“
+try { if (/^https?:$/.test(location.protocol)) { let sid = sessionStorage.getItem("sid");
+  if (!sid) { sid = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); sessionStorage.setItem("sid", sid); }
+  navigator.sendBeacon("t/", new Blob([JSON.stringify({sid, page: "uvod", kind: "open", detail: "", mobile: innerWidth < 700,
+    ref: (document.referrer.match(/^https?:\/\/([^\/:]+)/) || [])[1] || ""})], {type: "text/plain"})); } } catch (e) {}
+</script>
+</body>
+</html>

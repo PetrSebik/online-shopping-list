@@ -1,11 +1,14 @@
+import datetime
 import json
 
 from django import forms
 from django.contrib import admin, messages
+from django.db.models import Count
+from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 
 from . import tree
-from .models import ShareLink, TreeVersion
+from .models import ShareLink, ShortLink, TreeVersion, VisitEvent
 
 
 class UploadForm(forms.ModelForm):
@@ -90,3 +93,91 @@ class ShareLinkAdmin(admin.ModelAdmin):
         if not obj.pk:
             return "vygeneruje se po uložení"
         return format_html('<a href="{0}" target="_blank">{0}</a>', obj.get_absolute_url())
+
+
+@admin.register(ShortLink)
+class ShortLinkAdmin(admin.ModelAdmin):
+    """Short links to the public map, created by the "Sdílet" button. Read-only; delete a link to disable it."""
+
+    list_display = ["code", "short_url", "created_at", "hits", "last_opened_at", "state_short"]
+    list_filter = ["created_at"]
+    search_fields = ["code", "state"]
+    date_hierarchy = "created_at"
+    ordering = ["-created_at"]
+    fields = ["code", "short_url", "target", "created_at", "hits", "last_opened_at", "state"]
+    readonly_fields = fields
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.display(description="krátký odkaz")
+    def short_url(self, obj):
+        return format_html('<a href="{0}" target="_blank">{0}</a>', obj.get_absolute_url())
+
+    @admin.display(description="cíl")
+    def target(self, obj):
+        return format_html('<a href="{0}" target="_blank">otevřít mapu přímo</a>', obj.target_url())
+
+    @admin.display(description="stav mapy")
+    def state_short(self, obj):
+        return obj.state if len(obj.state) <= 80 else obj.state[:77] + "…"
+
+
+class SidFilter(admin.SimpleListFilter):
+    """Hidden filter behind the "relace" links: ?sid=… shows one visit as a path."""
+
+    title = "relace"
+    parameter_name = "sid"
+
+    def lookups(self, request, model_admin):
+        return []
+
+    def queryset(self, request, queryset):
+        return queryset.filter(sid=self.value()) if self.value() else queryset
+
+
+@admin.register(VisitEvent)
+class VisitEventAdmin(admin.ModelAdmin):
+    """Anonymous visit statistics of the public pages. Read-only; a visit can be read as a path by filtering on one session."""
+
+    change_list_template = "admin/rodokmen/visitevent/change_list.html"
+    list_display = ["created_at", "page", "kind", "detail", "session", "mobile", "referrer"]
+    list_filter = [SidFilter, "page", "kind", "mobile", "created_at"]
+    search_fields = ["detail", "sid", "referrer"]
+    date_hierarchy = "created_at"
+    ordering = ["-created_at", "-id"]
+    list_per_page = 100
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="relace")
+    def session(self, obj):
+        return format_html('<a href="?sid={0}" title="zobrazit celou návštěvu">{0}</a>', obj.sid)
+
+    def changelist_view(self, request, extra_context=None):
+        now = timezone.now()
+        opens = VisitEvent.objects.filter(kind="open")
+        rows = []
+        for key, label in VisitEvent.PAGES:
+            q = opens.filter(page=key)
+            rows.append({"label": label, "d1": q.filter(created_at__gte=now - datetime.timedelta(days=1)).count(),
+                         "d7": q.filter(created_at__gte=now - datetime.timedelta(days=7)).count(),
+                         "d30": q.filter(created_at__gte=now - datetime.timedelta(days=30)).count(), "all": q.count()})
+        since = now - datetime.timedelta(days=30)
+
+        def top(title, qs, field="detail", n=8):
+            return {"title": title, "rows": [(r[field] or "(přímo)", r["n"]) for r in
+                                              qs.filter(created_at__gte=since).values(field).annotate(n=Count("id")).order_by("-n")[:n]]}
+
+        ev = VisitEvent.objects
+        tops = [top("Osoby (30 dní)", ev.filter(kind="osoba")), top("Okresy (30 dní)", ev.filter(kind="okres")),
+                top("Odkud přišli (30 dní)", ev.filter(kind="open").exclude(referrer=""), "referrer"),
+                top("Režimy mapy (30 dní)", ev.filter(kind="rezim"))]
+        mob = opens.filter(created_at__gte=since)
+        total = mob.count()
+        tops.append({"title": "Zařízení (30 dní)", "rows": [("mobil", mob.filter(mobile=True).count()), ("počítač", total - mob.filter(mobile=True).count())]})
+        return super().changelist_view(request, {**(extra_context or {}), "summary": rows, "tops": tops})

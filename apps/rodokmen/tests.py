@@ -1,11 +1,12 @@
 import json
 import uuid
+from urllib.parse import unquote
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
-from .models import ShareLink, TreeVersion
+from .models import VisitEvent, ShareLink, ShortLink, TreeVersion
 
 TREE = {
     "meta": {"title": "Rodokmen", "root": "test-ja-2000", "updated": "2026-12-04"},
@@ -123,9 +124,15 @@ class SecondTreeTests(TestCase):
     def test_gedcom(self):
         self.assertEqual(self.client.get(self.rimnac + "rodokmen.ged").status_code, 200)
 
+    def test_public_map(self):
+        r = self.client.get("/sebikove/mapa/")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Šebíkové v čase")
+        self.assertNotContains(r, "rzp-")
+
     def test_public_page_stays_sebik(self):
         self.assertEqual(TreeVersion.current().tree, "sebik")
-        self.assertNotContains(self.client.get("/sebikove/"), "Řimnáčových")
+        self.assertNotContains(self.client.get("/sebikove/rodokmen/"), "Řimnáčových")
 
     def test_link_without_uploaded_tree(self):
         TreeVersion.objects.filter(tree="rimnac").delete()
@@ -166,3 +173,106 @@ class AdminUploadTests(TestCase):
         r = self.post(upload("rodokmen.json", json.dumps(bad).encode()))
         self.assertContains(r, "neznámé pole")
         self.assertFalse(TreeVersion.objects.exists())
+
+
+class ShortLinkTests(TestCase):
+    STATE = "m=rodokmen&o=sebik-karel-1898&ts=sebik-josef-1865&tk=sebik-vaclav-1924|z8129783a&tv=133,-95,1063"
+
+    def create(self, state=None, **kw):
+        return self.client.post("/sebikove/short/", json.dumps({"s": self.STATE if state is None else state}), content_type="application/json", **kw)
+
+    def test_create_and_open(self):
+        r = self.create()
+        self.assertEqual(r.status_code, 200)
+        code = r.json()["code"]
+        self.assertEqual(len(code), 8)
+        self.assertTrue(r.json()["url"].endswith("/sebikove/short/?" + code))
+        for url in (f"/sebikove/short/?{code}", f"/sebikove/short/{code}/", f"/sebikove/short/?{code.upper()}"):
+            r = self.client.get(url)
+            self.assertEqual(r.status_code, 302)
+            self.assertEqual(unquote(r["Location"]), "/sebikove/mapa/#" + self.STATE)   # prohlížeč dekóduje %7C zpět na |
+        self.assertEqual(ShortLink.objects.get(code=code).hits, 3)
+
+    def test_same_state_same_code(self):
+        self.assertEqual(self.create().json()["code"], self.create().json()["code"])
+        self.assertEqual(ShortLink.objects.count(), 1)
+
+    def test_bots_are_not_counted(self):
+        code = self.create().json()["code"]
+        self.client.get(f"/sebikove/short/?{code}", HTTP_USER_AGENT="Slackbot-LinkExpanding 1.0")
+        self.assertEqual(ShortLink.objects.get(code=code).hits, 0)
+
+    def test_rejects_bad_state(self):
+        for bad in ("", "javascript:alert(1)", "o=x&evil=1", "o=<script>", "m=rodokmen&m=zminky", "o=" + "a" * 3000):
+            self.assertEqual(self.create(bad).status_code, 400, bad)
+        self.assertEqual(ShortLink.objects.count(), 0)
+
+    def test_rejects_foreign_origin(self):
+        self.assertEqual(self.create(HTTP_ORIGIN="https://evil.example").status_code, 403)
+
+    def test_unknown_code(self):
+        self.assertEqual(self.client.get("/sebikove/short/?abcdefgh").status_code, 404)
+        self.assertEqual(self.client.get("/sebikove/short/?x").status_code, 404)
+        self.assertEqual(self.client.get("/sebikove/short/").status_code, 404)
+
+    def test_admin_lists_links(self):
+        code = self.create().json()["code"]
+        self.client.get(f"/sebikove/short/?{code}")
+        self.client.force_login(get_user_model().objects.create_superuser("a2", "a2@example.com", "x"))
+        r = self.client.get("/admin/rodokmen/shortlink/")
+        self.assertContains(r, code)
+        self.assertEqual(self.client.get(f"/admin/rodokmen/shortlink/{ShortLink.objects.get().pk}/change/").status_code, 200)
+
+
+class PublicHomeTests(TestCase):
+    def test_home_has_intro_and_links(self):
+        r = self.client.get("/sebikove/")
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Petr Šebík")
+        self.assertContains(r, 'href="mapa/"')
+        self.assertNotContains(r, 'href="rodokmen/"')
+        self.assertContains(r, "Co už o nás víme")
+        self.assertNotContains(r, "{{FACTS}}")
+
+    def test_tree_moved(self):
+        self.assertEqual(self.client.get("/sebikove/rodokmen/").status_code, 200)
+
+
+class VisitTrackingTests(TestCase):
+    def post(self, body, ua="Mozilla/5.0 (X11; Linux) Chrome/120", **kw):
+        import json as _json
+        return self.client.post("/sebikove/t/", data=body if isinstance(body, str) else _json.dumps(body),
+                                content_type="text/plain", HTTP_USER_AGENT=ua, **kw)
+
+    def ev(self, **kw):
+        return {"sid": "abcdef12xy", "page": "mapa", "kind": "osoba", "detail": "Karel Šebík 1898 [sebik-karel-1898]", **kw}
+
+    def test_records_event_without_ip(self):
+        self.assertEqual(self.post(self.ev(mobile=True, ref="example.org")).status_code, 204)
+        e = VisitEvent.objects.get()
+        self.assertEqual((e.sid, e.page, e.kind, e.mobile, e.referrer), ("abcdef12xy", "mapa", "osoba", True, "example.org"))
+        self.assertFalse(any("ip" in f.name for f in VisitEvent._meta.get_fields()))
+
+    def test_bad_input_and_bots_dropped(self):
+        for body in (self.ev(sid="x"), self.ev(page="admin"), self.ev(kind="smaz"), "not json", self.ev(ref="evil.com/<script>")):
+            self.post(body)
+        self.post(self.ev(), ua="Googlebot/2.1")
+        self.post(self.ev(), HTTP_ORIGIN="https://evil.example")
+        self.assertEqual(VisitEvent.objects.count(), 1)   # jen ta s neplatným ref, ale s prázdným referrerem
+        self.assertEqual(VisitEvent.objects.get().referrer, "")
+
+    def test_get_does_not_record_and_session_limit(self):
+        self.client.get("/sebikove/t/")
+        for _ in range(305):
+            self.post(self.ev(sid="limit00000"))
+        self.assertEqual(VisitEvent.objects.filter(sid="limit00000").count(), 300)
+
+    def test_admin_summary_and_session_filter(self):
+        from django.contrib.auth import get_user_model
+        self.post(self.ev(kind="open", detail="")); self.post(self.ev(sid="other00000"))
+        u = get_user_model().objects.create_superuser("a", "a@example.com", "pw")
+        self.client.force_login(u)
+        r = self.client.get("/admin/rodokmen/visitevent/")
+        self.assertContains(r, "Souhrn")
+        self.assertEqual(self.client.get("/admin/rodokmen/visitevent/?sid=other00000").status_code, 200)
+        self.assertEqual(self.client.post("/sebikove/t/", data="{}", content_type="text/plain").status_code, 204)   # přihlášený se nepočítá

@@ -62,3 +62,58 @@ class ShareLink(models.Model):
 
     def get_absolute_url(self):
         return reverse("rodokmen", args=[self.token])
+
+
+class ShortLink(models.Model):
+    """Short address of one state of the public map: /sebikove/short/?<code>.
+
+    Stores only the part after '#' of the map URL (which person, which branches are open, camera), never a full URL,
+    so the short link can lead nowhere but to the public map. Links do not expire.
+    """
+
+    code = models.CharField("kód", max_length=8, unique=True, editable=False)
+    state = models.TextField("stav mapy (část URL za #)", max_length=3000)
+    created_at = models.DateTimeField("vytvořeno", auto_now_add=True)
+    hits = models.PositiveIntegerField("otevřeno", default=0)
+    last_opened_at = models.DateTimeField("naposledy otevřeno", null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "krátký odkaz na mapu"
+        verbose_name_plural = "krátké odkazy na mapu"
+
+    def __str__(self):
+        return self.code
+
+    def get_absolute_url(self):
+        return reverse("rodokmen_short") + "?" + self.code
+
+    def target_url(self):
+        return reverse("rodokmen_public_map") + "#" + self.state
+
+
+
+class VisitEvent(models.Model):
+    """One anonymous event from a public page: it was opened, or the visitor looked at a person / district / year.
+
+    Privacy: no IP address, cookie, user agent or token is stored. `sid` is a random id the browser makes up for one
+    tab session (sessionStorage) so a visit can be read as a path; it is not linked to anyone and disappears with the tab.
+    `detail` carries only what the public map shows (living people as an initial and an age decade).
+    """
+
+    PAGES = [("uvod", "Úvodní stránka"), ("mapa", "Mapa"), ("rodokmen", "Veřejný rodokmen")]
+    KINDS = [("open", "otevřeno"), ("rezim", "režim mapy"), ("osoba", "osoba"), ("okres", "okres"), ("rok", "rok na ose"),
+             ("strom", "střed stromu"), ("sdilet", "sdílení")]
+
+    created_at = models.DateTimeField("kdy", auto_now_add=True, db_index=True)
+    sid = models.CharField("relace", max_length=20, db_index=True)
+    page = models.CharField("stránka", max_length=12, choices=PAGES)
+    kind = models.CharField("událost", max_length=10, choices=KINDS)
+    detail = models.CharField("co", max_length=160, blank=True)
+    mobile = models.BooleanField("mobil", default=False)
+    referrer = models.CharField("odkud přišel", max_length=100, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name = "událost návštěvy"
+        verbose_name_plural = "návštěvy (události)"

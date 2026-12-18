@@ -1,0 +1,18 @@
+{% extends "admin/change_list.html" %}
+{% block content %}
+<div style="margin:0 0 20px;padding:14px 16px;background:var(--darkened-bg,#f8f8f8);border:1px solid var(--hairline-color,#ddd);border-radius:6px">
+  <h2 style="margin:0 0 10px">Souhrn (anonymně, bez IP)</h2>
+  <table style="width:auto">
+    <thead><tr><th>Stránka</th><th>dnes</th><th>7 dní</th><th>30 dní</th><th>celkem</th></tr></thead>
+    <tbody>
+    {% for r in summary %}<tr><td>{{ r.label }}</td><td>{{ r.d1 }}</td><td>{{ r.d7 }}</td><td>{{ r.d30 }}</td><td>{{ r.all }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <p style="margin:6px 0 0;color:var(--body-quiet-color,#777)">Čísla = otevření stránky (jedna relace = jedna otevřená karta; po zavření a znovu otevření je to nová relace). Roboti, náhledy odkazů a přihlášení správci se nepočítají.</p>
+  <div style="display:flex;flex-wrap:wrap;gap:28px;margin-top:14px">
+    {% for t in tops %}<div><h3 style="margin:0 0 4px">{{ t.title }}</h3>
+      <table style="width:auto"><tbody>{% for name, n in t.rows %}<tr><td>{{ name }}</td><td style="text-align:right">{{ n }}</td></tr>{% empty %}<tr><td>zatím nic</td><td></td></tr>{% endfor %}</tbody></table></div>{% endfor %}
+  </div>
+</div>
+{{ block.super }}
+{% endblock %}
