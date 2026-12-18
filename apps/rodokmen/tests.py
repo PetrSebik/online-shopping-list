@@ -276,3 +276,63 @@ class VisitTrackingTests(TestCase):
         self.assertContains(r, "Souhrn")
         self.assertEqual(self.client.get("/admin/rodokmen/visitevent/?sid=other00000").status_code, 200)
         self.assertEqual(self.client.post("/sebikove/t/", data="{}", content_type="text/plain").status_code, 204)   # přihlášený se nepočítá
+
+
+class FullMapForLoggedInTests(TestCase):
+    DATA = {
+        "meta": {"root": "novak-jan-1990", "branch": {"title": "T"}},
+        "sources": {"fb": {"title": "Facebook – profil", "type": "social", "url": "https://www.facebook.com/jan.novak.tajny"},
+                    "matrika": {"title": "Matrika", "type": "parish"}},
+        "people": {
+            "novak-jan-1990": {"given": "Jan", "surname": "Novák", "sex": "M", "birth": {"date": "1990-05-17", "place": "Praha"},
+                               "summary": "Tajný popisek Jana", "notes": ["Tajná poznámka č. 1"], "status": "family",
+                               "cite": [{"source": "fb", "where": "profil"}]},
+            "novak-karel-1850": {"given": "Karel", "surname": "Novák", "sex": "M", "birth": {"date": "1850"}, "death": {"date": "1910"}},
+        },
+        "unions": [],
+    }
+
+    def setUp(self):
+        TreeVersion.objects.create(tree="sebik", data=self.DATA)
+
+    def test_anonymous_gets_plain_404(self):
+        r = self.client.get("/sebikove/mapa/plna/")
+        unknown = self.client.get("/sebikove/mapa/neexistuje/")
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(r.status_code, unknown.status_code)
+        self.assertNotContains(r, "Novák", status_code=404)
+        self.assertEqual(self.client.post("/sebikove/mapa/plna/").status_code, 404)
+        self.assertNotIn("Location", r.headers)   # žádné přesměrování na přihlášení
+
+    def test_logged_in_gets_full_data_not_cacheable(self):
+        from django.contrib.auth import get_user_model
+        from .plna import map_id
+
+        self.client.force_login(get_user_model().objects.create_user("rodina", password="x"))
+        r = self.client.get("/sebikove/mapa/plna/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("no-store", r["Cache-Control"])
+        self.assertIn("private", r["Cache-Control"])
+        self.assertIn("Cookie", r["Vary"])
+        body = r.json()
+        e = body["osoby"][map_id("novak-jan-1990")]
+        self.assertEqual((e["n"], e["ex"], e["sum"], e["pozn"]), ("Jan Novák", "* 17. 5. 1990", "Tajný popisek Jana", "Tajná poznámka č. 1"))
+        self.assertEqual(body["zdroje"]["fb"]["u"], "https://www.facebook.com/jan.novak.tajny")
+        self.assertNotIn(map_id("novak-karel-1850"), body["osoby"])   # starší osoby jsou ve veřejné mapě celé
+        self.assertNotIn("novak-jan-1990", r.content.decode())        # ani skutečné id
+
+    def test_inactive_user_gets_404(self):
+        from django.contrib.auth import get_user_model
+
+        u = get_user_model().objects.create_user("x", password="x", is_active=False)
+        self.client.force_login(u)
+        self.assertEqual(self.client.get("/sebikove/mapa/plna/").status_code, 404)
+
+    def test_public_pages_never_contain_full_data(self):
+        for url in ("/sebikove/", "/sebikove/rodokmen/", "/sebikove/mapa/"):
+            body = self.client.get(url).content.decode()
+            for secret in ("Tajný popisek", "Tajná poznámka", "jan.novak.tajny", "17. 5. 1990", "1990-05-17"):
+                self.assertNotIn(secret, body, f"{url} prozradil {secret}")
+        from .views import MAPA_FILE
+        if MAPA_FILE.exists():
+            self.assertNotIn("facebook.com", MAPA_FILE.read_text(encoding="utf-8"))

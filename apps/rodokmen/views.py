@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 
-from . import build, tree
+from . import build, plna, tree
 from .models import ShareLink, VisitEvent, ShortLink, TreeVersion
 
 # Animated timeline page of the Šebík family (copied unchanged from the rodokmen project, folder osa/).
@@ -286,3 +286,21 @@ def track_view(request):
     except Exception:
         pass
     return out
+
+
+def mapa_plna_view(request):
+    """GET /sebikove/mapa/plna/: uncensored data for the public map, ONLY for logged-in users.
+
+    Anonymous visitors get the same 404 as for any unknown URL (no redirect to a login page, no hint that the URL exists).
+    The answer is never cacheable by shared caches.
+    """
+    if request.method != "GET" or not request.user.is_authenticated or not request.user.is_active:
+        raise Http404
+    version = TreeVersion.current("sebik")
+    data = plna.full_overlay(version.data, timezone.localdate().year) if version else {"osoby": {}, "zdroje": {}}
+    response = JsonResponse(data, json_dumps_params={"ensure_ascii": False})
+    response["Cache-Control"] = "private, no-store"
+    response["Vary"] = "Cookie"
+    response["X-Robots-Tag"] = "noindex, nofollow"
+    response["Referrer-Policy"] = "no-referrer"
+    return response
