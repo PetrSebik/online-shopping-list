@@ -6,6 +6,7 @@ A recording is a list of events [seconds since the start, kind, ...]:
   "view", [...]                     field of view and the camera when looking from above
   "others", {id: [position, mark]}  other people in the house moved
   "join", {...} / "leave", id       other people came or left
+  "chat", {id, name, color, text, note}   somebody wrote a message (note: changed something), the visitor included
   "s", {key: value}                 the house changed, no matter who did it
 """
 

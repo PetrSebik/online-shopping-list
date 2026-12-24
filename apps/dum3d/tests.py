@@ -4,11 +4,15 @@ import json
 import uuid
 import zipfile
 
+from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
+from django.urls import reverse
+from django.utils import timezone
 
-from .models import HouseFile, HouseLink, HouseLook, HouseVersion, HouseVisit
+from .management.commands.dum3d_live import save_chat
+from .models import HouseFile, HouseLink, HouseLook, HouseMessage, HouseVersion, HouseVisit
 
 FILES = {"index.html": b"<!doctype html><title>3D</title>", "assets/app-abc123.js": b"console.log(1)",
          "assets/tex-abc123.webp": b"RIFFxxxxWEBP"}
@@ -109,6 +113,20 @@ class HouseTests(TestCase):
         self.client.logout()
         for name in ("", "data", "assets/app-abc123.js"):
             self.assertRedirects(self.client.get(url + name), f"/login/?next={url}{name}", fetch_redirect_response=False)
+
+    def test_chat_history_in_admin_outlives_the_visit(self):
+        visit = HouseVisit.objects.create(link=self.link, name="Petr")
+        async_to_sync(save_chat)(visit.pk, [(timezone.now(), False, "<b>Ahoj</b>"), (timezone.now(), True, "Koberec → Terakota")])
+        async_to_sync(save_chat)(visit.pk + 1, [(timezone.now(), False, "smazaná návštěva")])
+        url = reverse("admin:dum3d_housemessage_changelist")
+        response = self.client.get(url)
+        self.assertContains(response, "&lt;b&gt;Ahoj&lt;/b&gt;")
+        self.assertContains(response, "Koberec → Terakota")
+        self.assertContains(response, visit.get_absolute_url())
+        self.assertNotContains(response, "smazaná návštěva")
+        visit.delete()
+        self.assertContains(self.client.get(url + "?is_note__exact=1"), "Koberec → Terakota")
+        self.assertEqual(HouseMessage.objects.count(), 2)
 
     def test_only_superuser_saves_the_look(self):
         url = self.url + "vzhled"

@@ -4,7 +4,7 @@ from django.db.models import Count, Sum
 from django.utils.html import format_html
 
 from . import archive
-from .models import HouseFile, HouseLink, HouseLook, HouseVersion, HouseVisit
+from .models import HouseFile, HouseLink, HouseLook, HouseMessage, HouseVersion, HouseVisit
 
 
 class UploadForm(forms.ModelForm):
@@ -126,3 +126,31 @@ class HouseVisitAdmin(admin.ModelAdmin):
     @admin.display(description="záznam")
     def replay(self, obj):
         return format_html('<a href="{}" target="_blank" rel="noopener">Přehrát</a>', obj.get_absolute_url())
+
+
+@admin.register(HouseMessage)
+class HouseMessageAdmin(admin.ModelAdmin):
+    """The whole chat of all walks, including what people changed in the house."""
+
+    list_display = ["written_at", "name", "kind", "text", "link", "replay"]
+    list_filter = ["is_note", "written_at", "link"]
+    list_select_related = ["link", "visit"]
+    search_fields = ["name", "text"]
+    date_hierarchy = "written_at"
+    fields = readonly_fields = ["written_at", "name", "kind", "text", "link", "visit", "replay"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="typ", ordering="is_note")
+    def kind(self, obj):
+        return "změna" if obj.is_note else "zpráva"
+
+    @admin.display(description="záznam návštěvy")
+    def replay(self, obj):
+        if not obj.visit:
+            return "–"
+        return format_html('<a href="{}" target="_blank" rel="noopener">Přehrát</a>', obj.visit.get_absolute_url())

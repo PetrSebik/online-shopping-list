@@ -21,6 +21,7 @@ class LiveTests(SimpleTestCase):
         self.links = {TOKEN, OTHER}
         self.visits = []
         self.look = {}
+        self.chat, self.chat_fails = [], 0
 
     @asynccontextmanager
     async def running(self):
@@ -39,7 +40,13 @@ class LiveTests(SimpleTestCase):
             if data:
                 events += [json.loads(line) for line in gzip.decompress(data).decode().splitlines()]
 
-        self.server = live.Server(link_exists, load_look, start_visit, save_part)
+        async def save_chat(visit_id, messages):
+            if self.chat_fails:
+                self.chat_fails -= 1
+                raise OSError("busy")
+            self.chat += [(self.visits[visit_id - 1][1], note, text) for _, note, text in messages]
+
+        self.server = live.Server(link_exists, load_look, start_visit, save_part, save_chat)
         async with serve(self.server.handle, "127.0.0.1", 0, process_request=self.server.check_request,
                          max_size=live.MAX_MESSAGE, close_timeout=2) as s:
             self.port = s.sockets[0].getsockname()[1]
@@ -191,6 +198,60 @@ class LiveTests(SimpleTestCase):
         self.assertEqual(events[0][2]["people"][0]["name"], "A")
         self.assertEqual(events[4][2], {str(wb["id"] - 1): [[3, 4, 1.6, 0, 0], [1, 1, 1]]})
         self.assertEqual([e[1] for e in self.visits[0][2]][:3], ["start", "s", "join"])
+
+    async def test_chat_reaches_everybody_and_newcomers_get_history(self):
+        async with self.running():
+            a, wa = await self.join("Petr")
+            self.assertEqual(wa["chat"], [])
+            b, _ = await self.join("Bratr")
+            other, _ = await self.join("Cizí", OTHER)
+            await self.send(a, t="c", text="  <b>Ahoj</b>\n tady 👍 ")
+            for ws in (a, b):
+                said = await self.get(ws, "c")
+                self.assertEqual((said["id"], said["name"], said["text"]), (wa["id"], "Petr", "<b>Ahoj</b> tady 👍"))
+            c, wc = await self.join("Nový")
+            age, said = wc["chat"][0]
+            self.assertEqual((len(wc["chat"]), said["text"]), (1, "<b>Ahoj</b> tady 👍"))
+            self.assertLess(age, 3)
+            _, wo = await self.join("Druhý cizí", OTHER)
+            self.assertEqual(wo["chat"], [])
+            await b.close()
+            await a.close()
+            await self.get(c, "leave")
+        for name, _, events in ((v[1], v[0], v[2]) for v in self.visits if v[1] in ("Petr", "Bratr")):
+            self.assertEqual([e[2]["text"] for e in events if e[1] == "chat"], ["<b>Ahoj</b> tady 👍"], name)
+
+    async def test_chat_limits(self):
+        with mock.patch.object(live, "MESSAGES_PER_SECOND", 1000):
+            async with self.running():
+                a, _ = await self.join("Petr")
+                for bad in (None, 5, "", " \n ", ["x"]):
+                    await self.send(a, t="c", text=bad)
+                await self.send(a, t="c", text="x" * 1000)
+                self.assertEqual(len((await self.get(a, "c"))["text"]), live.MAX_CHAT_TEXT)
+                for i in range(live.CHAT_PER_MINUTE + 20):
+                    await self.send(a, t="c", text=str(i))
+                await self.send(a, t="s", s={"fire": True})
+                await self.get(a, "s")
+                self.assertEqual(len(self.server.rooms[TOKEN].chat), live.CHAT_PER_MINUTE)
+                await self.send(a, t="c", text="Koberec → Terakota", note=True)     # has its own limit
+                said = await self.get(a, "c")
+                self.assertEqual((said["text"], said["note"]), ("Koberec → Terakota", True))
+
+    async def test_chat_is_stored_even_after_a_failed_save(self):
+        self.chat_fails = 1
+        with mock.patch.object(live, "SAVE_EVERY", 0.2), self.assertLogs("apps.dum3d.live", "ERROR"):
+            async with self.running():
+                a, _ = await self.join("Petr")
+                await self.send(a, t="c", text="Ahoj")
+                await self.send(a, t="c", text="Koberec → Terakota", note=True)
+                await asyncio.sleep(0.8)
+                self.assertEqual(self.chat, [("Petr", False, "Ahoj"), ("Petr", True, "Koberec → Terakota")])
+                await self.send(a, t="c", text="Čau")
+                await self.get(a, "c")
+                await a.close()
+                await asyncio.sleep(0.3)
+        self.assertEqual(self.chat[2:], [("Petr", False, "Čau")])
 
     async def test_failed_save_is_retried(self):
         calls = []

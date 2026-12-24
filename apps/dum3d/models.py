@@ -122,6 +122,28 @@ class HouseVisit(models.Model):
         return reverse("dum3d_replay", args=[self.pk])
 
 
+class HouseMessage(models.Model):
+    """A chat message of a shared walk, or a note about what somebody changed in the house. Written by dum3d_live.
+
+    It outlives the visit and the link, so the history stays complete.
+    """
+
+    link = models.ForeignKey(HouseLink, verbose_name="odkaz", null=True, blank=True, on_delete=models.SET_NULL)
+    visit = models.ForeignKey(HouseVisit, verbose_name="návštěva", null=True, blank=True, on_delete=models.SET_NULL)
+    written_at = models.DateTimeField("čas", db_index=True)
+    name = models.CharField("jméno", max_length=20)
+    is_note = models.BooleanField("změna v domě", default=False)
+    text = models.CharField("text", max_length=300)
+
+    class Meta:
+        ordering = ["-written_at", "-id"]
+        verbose_name = "zpráva z chatu"
+        verbose_name_plural = "chat"
+
+    def __str__(self):
+        return f"{self.name}: {self.text}"
+
+
 class HouseVisitPart(models.Model):
     """A piece of the recording: gzipped lines of JSON, see recorder.py."""
 
