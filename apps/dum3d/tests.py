@@ -6,9 +6,9 @@ import zipfile
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import Client, TestCase
 
-from .models import HouseFile, HouseLink, HouseVersion, HouseVisit
+from .models import HouseFile, HouseLink, HouseLook, HouseVersion, HouseVisit
 
 FILES = {"index.html": b"<!doctype html><title>3D</title>", "assets/app-abc123.js": b"console.log(1)",
          "assets/tex-abc123.webp": b"RIFFxxxxWEBP"}
@@ -109,3 +109,28 @@ class HouseTests(TestCase):
         self.client.logout()
         for name in ("", "data", "assets/app-abc123.js"):
             self.assertRedirects(self.client.get(url + name), f"/login/?next={url}{name}", fetch_redirect_response=False)
+
+    def test_only_superuser_saves_the_look(self):
+        url = self.url + "vzhled"
+
+        def post(client, data, **headers):
+            return client.post(url, json.dumps(data), content_type="application/json", headers=headers)
+
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(get_user_model().objects.get(username="spravce"))
+        self.assertEqual(post(strict, {"terasa": 1}).status_code, 403)
+        token = strict.get(url).json()["csrf"]
+        self.assertEqual(post(strict, {"terasa": 1, "strop.1.04": 2}, **{"X-CSRFToken": token}).status_code, 200)
+        self.assertEqual(post(self.client, {"terasa": 4}).json()["look"], {"terasa": 4, "strop.1.04": 2})
+        for bad in ([], {}, {"terasa": "x"}, {"<b>": 1, "terasa": 2}, {f"k{i}": 1 for i in range(400)}):
+            self.assertEqual(post(self.client, bad).status_code, 400)
+        self.assertContains(self.client.get("/admin/dum3d/houselook/"), "spravce")
+
+        self.client.logout()
+        self.assertEqual(self.client.get(url).json(), {"look": {"terasa": 4, "strop.1.04": 2}, "admin": False})
+        self.assertEqual(post(self.client, {"terasa": 0}).status_code, 403)
+        self.client.force_login(get_user_model().objects.create_user("clen", password="x", is_staff=True))
+        self.assertEqual(post(self.client, {"terasa": 0}).status_code, 403)
+        self.assertEqual(HouseLook.current()["terasa"], 4)
+        self.link.delete()
+        self.assertEqual(self.client.get(url).status_code, 404)

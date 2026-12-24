@@ -8,7 +8,7 @@ from django.db import DatabaseError, close_old_connections
 from websockets.asyncio.server import serve
 
 from apps.dum3d import live
-from apps.dum3d.models import HouseLink, HouseVisit
+from apps.dum3d.models import HouseLink, HouseLook, HouseVisit
 
 logger = logging.getLogger(__name__)
 known = set()
@@ -24,6 +24,16 @@ def link_exists(token):
         return token in known
     (known.add if exists else known.discard)(token)
     return exists
+
+
+@sync_to_async
+def load_look():
+    close_old_connections()
+    try:
+        return live.clean_state(HouseLook.current())
+    except DatabaseError:   # the walk starts with the original colours
+        logger.exception("loading the look failed")
+        return {}
 
 
 @sync_to_async
@@ -59,7 +69,7 @@ class Command(BaseCommand):
         stop = asyncio.Event()
         for name in (signal.SIGTERM, signal.SIGINT):
             asyncio.get_running_loop().add_signal_handler(name, stop.set)
-        server = live.Server(link_exists, start_visit, save_part)
+        server = live.Server(link_exists, load_look, start_visit, save_part)
         # leaving the block disconnects everybody, which also saves their recordings
         async with serve(server.handle, host, port, process_request=server.check_request,
                          max_size=live.MAX_MESSAGE, close_timeout=2):

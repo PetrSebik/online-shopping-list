@@ -20,11 +20,15 @@ class LiveTests(SimpleTestCase):
     def setUp(self):
         self.links = {TOKEN, OTHER}
         self.visits = []
+        self.look = {}
 
     @asynccontextmanager
     async def running(self):
         async def link_exists(token):
             return token in self.links
+
+        async def load_look():
+            return self.look
 
         async def start_visit(token, name):
             self.visits.append((token, name, []))
@@ -35,7 +39,7 @@ class LiveTests(SimpleTestCase):
             if data:
                 events += [json.loads(line) for line in gzip.decompress(data).decode().splitlines()]
 
-        self.server = live.Server(link_exists, start_visit, save_part)
+        self.server = live.Server(link_exists, load_look, start_visit, save_part)
         async with serve(self.server.handle, "127.0.0.1", 0, process_request=self.server.check_request,
                          max_size=live.MAX_MESSAGE, close_timeout=2) as s:
             self.port = s.sockets[0].getsockname()[1]
@@ -94,22 +98,26 @@ class LiveTests(SimpleTestCase):
             await a.close()
             await b.close()
 
-    async def test_abandoned_house_is_reset_after_a_while(self):
+    async def test_new_walk_starts_with_saved_colours_and_forgets_visitors(self):
+        self.look = {"terasa": 3}
         async with self.running():
-            a, _ = await self.join("A")
-            await self.send(a, t="s", s={"fire": True})
+            a, wa = await self.join("A")
+            self.assertEqual((wa["state"], wa["fresh"]), ({"terasa": 3}, True))
+            await self.send(a, t="s", s={"terasa": 1, "fire": True})
             await self.get(a, "s")
+            b, wb = await self.join("B")
+            await a.close()   # the walk goes on as long as somebody is there
+            await self.get(b, "leave")
+            a, wa = await self.join("A")
+            self.assertEqual((wa["state"], wa["fresh"]), ({"terasa": 1, "fire": True}, False))
             await a.close()
-            self.server.forget_abandoned()
-            b, welcome = await self.join("A")
-            self.assertEqual(welcome["state"], {"fire": True})
             await b.close()
-            while self.server.rooms[TOKEN].people:
-                await asyncio.sleep(0.01)
-            with mock.patch.object(live, "KEEP_EMPTY", -1):
-                self.server.forget_abandoned()
+            async with asyncio.timeout(3):
+                while self.server.rooms:
+                    await asyncio.sleep(0.01)
             c, welcome = await self.join("A")
-            self.assertEqual((welcome["state"], welcome["fresh"]), ({}, True))
+            self.assertEqual((welcome["state"], welcome["fresh"]), ({"terasa": 3}, True))
+            self.assertEqual(self.look, {"terasa": 3})
             await c.close()
 
     async def test_unknown_link_and_foreign_site_are_refused(self):
@@ -174,7 +182,7 @@ class LiveTests(SimpleTestCase):
             await a.close()
             await self.get(b, "leave")
             await b.close()
-            while self.server.rooms[TOKEN].people or not self.visits[1][2]:
+            while self.server.rooms or not self.visits[1][2]:
                 await asyncio.sleep(0.01)
         token, name, events = self.visits[1]
         self.assertEqual((token, name), (TOKEN, "B"))

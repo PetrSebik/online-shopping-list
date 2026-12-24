@@ -3,12 +3,13 @@ import json
 from functools import wraps
 
 from django.contrib.auth.views import redirect_to_login
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
+from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
-from django.views.decorators.http import require_safe
+from django.views.decorators.http import require_http_methods, require_safe
 
-from . import archive
-from .models import HouseFile, HouseLink, HouseVersion, HouseVisit
+from . import archive, live
+from .models import HouseFile, HouseLink, HouseLook, HouseVersion, HouseVisit
 
 EMPTY = """<!DOCTYPE html><html lang="cs"><meta charset="utf-8"><title>3D dům</title>
 <body style="font:16px system-ui;padding:40px">Model zatím není nahraný.</body></html>"""
@@ -48,6 +49,32 @@ def _file(request, name):
         response["Vary"] = "Accept-Encoding"
     # names in assets/ contain a hash of the content, so browsers never have to ask for them again
     return _private(response, "private, max-age=31536000, immutable" if name.startswith("assets/") else "private, no-cache")
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+def look_view(request, token):
+    """Saved colours of the house. Everybody with the link reads them, only a superuser changes them.
+
+    The page is a static file without a Django template, so a superuser gets the CSRF token here.
+    """
+    if not HouseLink.objects.filter(token=token).exists():
+        raise Http404
+    admin = request.user.is_superuser
+    if request.method == "POST":
+        if not admin:
+            return _private(JsonResponse({"error": "jen pro správce"}, status=403), "private, no-store")
+        try:
+            sent = json.loads(request.body)
+        except ValueError:
+            sent = None
+        changes = live.clean_state(sent)
+        if not changes or changes != sent or len(HouseLook.current().keys() | changes.keys()) > live.MAX_KEYS:
+            return _private(JsonResponse({"error": "neplatné barvy"}, status=400), "private, no-store")
+        HouseLook.change(changes, request.user)
+    data = {"look": HouseLook.current(), "admin": admin}
+    if admin:
+        data["csrf"] = get_token(request)
+    return _private(JsonResponse(data), "private, no-store")
 
 
 def superuser_only(view):

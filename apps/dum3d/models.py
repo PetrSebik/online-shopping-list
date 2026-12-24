@@ -1,7 +1,7 @@
 import uuid
 
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 from django.urls import reverse
 from django.utils import timezone
 
@@ -65,6 +65,41 @@ class HouseLink(models.Model):
 
     def get_absolute_url(self):
         return reverse("dum3d", args=[self.token])
+
+
+class HouseLook(models.Model):
+    """The colours every walk starts with. A superuser saves them just by changing colours in the 3D page.
+
+    What other visitors change lives only in the memory of the live server until the last of them leaves.
+    There is at most one row; deleting it brings back the original colours of the model.
+    """
+
+    state = models.JSONField("barvy", default=dict, blank=True)
+    updated_at = models.DateTimeField("změněno", auto_now=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, verbose_name="změnil", null=True, blank=True, on_delete=models.SET_NULL
+    )
+
+    class Meta:
+        verbose_name = "vzhled domu"
+        verbose_name_plural = "vzhled domu"
+
+    def __str__(self):
+        return f"{timezone.localtime(self.updated_at):%d. %m. %Y %H:%M}"
+
+    @classmethod
+    def current(cls):
+        look = cls.objects.filter(pk=1).first()
+        return look.state if look else {}
+
+    @classmethod
+    def change(cls, changes, user):
+        """Merge the changed keys, so two open windows do not overwrite each other's colours."""
+        with transaction.atomic():
+            look = cls.objects.select_for_update().get_or_create(pk=1)[0]
+            look.state = {**look.state, **changes}
+            look.updated_by = user
+            look.save()
 
 
 class HouseVisit(models.Model):

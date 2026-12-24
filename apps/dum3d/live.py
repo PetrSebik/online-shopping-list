@@ -1,7 +1,8 @@
 """Shared walks: people with the same link see each other and share one state of the house.
 
 Runs as its own process (`manage.py dum3d_live`), because gunicorn/WSGI cannot hold open connections. The state of the
-house is kept in memory only. Every visit is recorded (recorder.py) and can be replayed in the admin.
+house is kept in memory only, until the last person leaves; a new walk starts with the colours the owner saved
+(HouseLook). Every visit is recorded (recorder.py) and can be replayed in the admin.
 
 Messages are JSON objects with the type in "t":
   client → server
@@ -10,7 +11,7 @@ Messages are JSON objects with the type in "t":
     {"t": "s", "s": {key: value}}                       changed parts of the house
     {"t": "v", "v": [fov, from above 0/1, camera x, y, z, target x, y, z]}   only recorded, others do not get it
   server → client
-    {"t": "welcome", "id", "fresh", "state", "people": [...]}   fresh = nobody has changed or kept this house yet
+    {"t": "welcome", "id", "fresh", "state", "people": [...]}   fresh = first person, the state holds only the saved colours
     {"t": "join", "who": {...}}, {"t": "leave", "id"}
     {"t": "p", "l": {id: [position, mark]}}             positions that changed since the last tick
     {"t": "s", "from": id, "s": {...}}                  sent to everybody including the author, so all agree on the order
@@ -38,7 +39,6 @@ MAX_KEYS = 300
 MAX_MESSAGE = 16 * 1024
 MESSAGES_PER_SECOND = 60
 TICK = 1 / 15
-KEEP_EMPTY = 3600        # seconds an abandoned house keeps its state
 SAVE_EVERY = 20          # seconds between saving recordings
 RECHECK_LINKS = 60       # seconds; people are disconnected when their link is deleted
 
@@ -84,7 +84,6 @@ class Person:
 class Room:
     state: dict = field(default_factory=dict)
     people: dict = field(default_factory=dict)
-    empty_since: float = 0
 
     def record(self, *event, skip=None):
         for person in self.people.values():
@@ -96,13 +95,14 @@ class Room:
 
 
 class Server:
-    """`link_exists` is an async function token → bool.
+    """`link_exists` is an async function token → bool, `load_look` an async function → state a new walk starts with.
 
     `start_visit(token, name)` → id and `save_part` (see Recorder) are async functions that store the recordings.
     """
 
-    def __init__(self, link_exists, start_visit, save_part):
-        self.link_exists, self.start_visit, self.save_part = link_exists, start_visit, save_part
+    def __init__(self, link_exists, load_look, start_visit, save_part):
+        self.link_exists, self.load_look = link_exists, load_look
+        self.start_visit, self.save_part = start_visit, save_part
         self.rooms = {}
         self.last_id = 0
 
@@ -124,11 +124,12 @@ class Server:
             if not isinstance(hello, dict) or hello.get("t") != "hello":
                 return
             name = clean_name(hello.get("name"))
+            look = {} if token in self.rooms else await self.load_look()
             if sum(len(r.people) for r in self.rooms.values()) >= MAX_PEOPLE:
                 await socket.close(4003, "full")
                 return
             fresh = token not in self.rooms
-            room = self.rooms.setdefault(token, Room())
+            room = self.rooms.setdefault(token, Room(state=dict(look)))
             self.last_id += 1
             used = [p.color for p in room.people.values()]
             person = Person(self.last_id, name, min(COLORS, key=used.count), socket)
@@ -160,7 +161,8 @@ class Server:
             if person and room.people.pop(person.id, None):
                 room.send({"t": "leave", "id": person.id})
                 room.record("leave", person.id)
-                room.empty_since = time.monotonic()
+                if not room.people and self.rooms.get(token) is room:
+                    del self.rooms[token]   # changes of visitors are not kept, only the owner's saved colours
                 await self.save(person)
 
     async def save(self, person):
@@ -198,11 +200,6 @@ class Server:
                 for p in moved:
                     p.moved = False
 
-    def forget_abandoned(self):
-        now = time.monotonic()
-        for token in [t for t, r in self.rooms.items() if not r.people and now - r.empty_since > KEEP_EMPTY]:
-            del self.rooms[token]
-
     async def close_deleted_links(self):
         for token, room in list(self.rooms.items()):
             if not await self.link_exists(token):
@@ -221,5 +218,4 @@ class Server:
                 self.saving = asyncio.gather(*[self.save(p) for r in self.rooms.values() for p in r.people.values()])
             if time.monotonic() - checked > RECHECK_LINKS:
                 checked = time.monotonic()
-                self.forget_abandoned()
                 await self.close_deleted_links()

@@ -4,7 +4,7 @@ from django.db.models import Count, Sum
 from django.utils.html import format_html
 
 from . import archive
-from .models import HouseFile, HouseLink, HouseVersion, HouseVisit
+from .models import HouseFile, HouseLink, HouseLook, HouseVersion, HouseVisit
 
 
 class UploadForm(forms.ModelForm):
@@ -78,6 +78,24 @@ class HouseLinkAdmin(admin.ModelAdmin):
         if not obj.pk:
             return "vygeneruje se po uložení"
         return format_html('<a href="{0}" target="_blank" rel="noopener">{0}</a>', obj.get_absolute_url())
+
+
+@admin.register(HouseLook)
+class HouseLookAdmin(admin.ModelAdmin):
+    """Saved colours. They are changed in the 3D page itself; deleting them here brings back the original ones."""
+
+    list_display = ["updated_at", "updated_by", "count"]
+    fields = readonly_fields = ["updated_at", "updated_by", "count"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="uložených barev")
+    def count(self, obj):
+        return len(obj.state)
 
 
 @admin.register(HouseVisit)
