@@ -1,0 +1,80 @@
+from django import forms
+from django.contrib import admin
+from django.db.models import Count, Sum
+from django.utils.html import format_html
+
+from . import archive
+from .models import HouseFile, HouseLink, HouseVersion
+
+
+class UploadForm(forms.ModelForm):
+    zip_file = forms.FileField(label="zip s modelem", help_text="Vyrobí ho `npm run web` v projektu 3D procházky.")
+
+    class Meta:
+        model = HouseVersion
+        fields = ["note"]
+
+    def clean_zip_file(self):
+        try:
+            self.files_parsed = archive.read(self.cleaned_data["zip_file"])
+        except archive.ArchiveError as e:
+            raise forms.ValidationError(str(e))
+        return self.cleaned_data["zip_file"]
+
+
+@admin.register(HouseVersion)
+class HouseVersionAdmin(admin.ModelAdmin):
+    """Upload of the built 3D walk. All links show the newest version."""
+
+    list_display = ["uploaded_at", "files_count", "size", "is_current", "note", "uploaded_by"]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(n=Count("files"), total=Sum("files__size"))
+
+    def get_form(self, request, obj=None, **kwargs):
+        if obj is None:
+            kwargs["form"] = UploadForm
+        return super().get_form(request, obj, **kwargs)
+
+    def get_fields(self, request, obj=None):
+        return ["zip_file", "note"] if obj is None else ["uploaded_at", "uploaded_by", "files_count", "size", "note"]
+
+    def get_readonly_fields(self, request, obj=None):
+        return ["uploaded_at", "uploaded_by", "files_count", "size"]
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.uploaded_by = request.user
+        super().save_model(request, obj, form, change)
+        if not change:
+            HouseFile.objects.bulk_create(
+                [HouseFile(version=obj, name=n, data=d, size=len(d), gzipped=g) for n, d, g in form.files_parsed],
+                batch_size=10,
+            )
+
+    @admin.display(description="souborů")
+    def files_count(self, obj):
+        return obj.n
+
+    @admin.display(description="velikost")
+    def size(self, obj):
+        return f"{(obj.total or 0) / 1e6:.1f} MB"
+
+    @admin.display(description="zobrazená", boolean=True)
+    def is_current(self, obj):
+        return obj == HouseVersion.current()
+
+
+@admin.register(HouseLink)
+class HouseLinkAdmin(admin.ModelAdmin):
+    """Secret links for the family. Saving a new one generates its address, deleting one disables it."""
+
+    list_display = ["__str__", "url", "created_at"]
+    fields = ["note", "url", "created_at"]
+    readonly_fields = ["url", "created_at"]
+
+    @admin.display(description="adresa")
+    def url(self, obj):
+        if not obj.pk:
+            return "vygeneruje se po uložení"
+        return format_html('<a href="{0}" target="_blank" rel="noopener">{0}</a>', obj.get_absolute_url())

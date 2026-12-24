@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     "apps.clockify",
     "apps.house_construction",
     "apps.rodokmen",
+    "apps.dum3d",
 ]
 
 MIDDLEWARE = [
