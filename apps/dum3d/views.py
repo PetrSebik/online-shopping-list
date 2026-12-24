@@ -1,10 +1,14 @@
 import gzip
+import json
+from functools import wraps
 
+from django.contrib.auth.views import redirect_to_login
 from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_safe
 
 from . import archive
-from .models import HouseFile, HouseLink, HouseVersion
+from .models import HouseFile, HouseLink, HouseVersion, HouseVisit
 
 EMPTY = """<!DOCTYPE html><html lang="cs"><meta charset="utf-8"><title>3D dům</title>
 <body style="font:16px system-ui;padding:40px">Model zatím není nahraný.</body></html>"""
@@ -23,6 +27,10 @@ def file_view(request, token, name="index.html"):
     """The 3D walk and its files. No login: access is by knowing the secret link. Unknown or revoked token → 404."""
     if not HouseLink.objects.filter(token=token).exists():
         raise Http404
+    return _file(request, name)
+
+
+def _file(request, name):
     version = HouseVersion.current()
     if not version and name == "index.html":
         return _private(HttpResponse(EMPTY))
@@ -40,3 +48,37 @@ def file_view(request, token, name="index.html"):
         response["Vary"] = "Accept-Encoding"
     # names in assets/ contain a hash of the content, so browsers never have to ask for them again
     return _private(response, "private, max-age=31536000, immutable" if name.startswith("assets/") else "private, no-cache")
+
+
+def superuser_only(view):
+    """Anonymous visitors are sent to log in, everybody else gets 404, so the page does not even reveal the visit exists."""
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        if not request.user.is_superuser:
+            raise Http404
+        return view(request, *args, **kwargs)
+
+    return wrapper
+
+
+@require_safe
+@superuser_only
+def replay_view(request, pk, name="index.html"):
+    """The same 3D page under the address of a visit; the page sees the address and plays the recording."""
+    get_object_or_404(HouseVisit, pk=pk)
+    return _file(request, name)
+
+
+@require_safe
+@superuser_only
+def replay_data_view(request, pk):
+    visit = get_object_or_404(HouseVisit, pk=pk)
+    lines = [gzip.decompress(part.data).decode() for part in visit.parts.all()]
+    head = {"name": visit.name, "started": visit.started_at.isoformat(), "seconds": visit.seconds}
+    body = f'{{"visit":{json.dumps(head)},"events":[{",".join(chr(10).join(lines).splitlines())}]}}'
+    response = HttpResponse(gzip.compress(body.encode(), 5), content_type="application/json")
+    response["Content-Encoding"] = "gzip"
+    return _private(response, "private, no-store")

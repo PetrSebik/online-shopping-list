@@ -4,7 +4,7 @@ from django.db.models import Count, Sum
 from django.utils.html import format_html
 
 from . import archive
-from .models import HouseFile, HouseLink, HouseVersion
+from .models import HouseFile, HouseLink, HouseVersion, HouseVisit
 
 
 class UploadForm(forms.ModelForm):
@@ -78,3 +78,33 @@ class HouseLinkAdmin(admin.ModelAdmin):
         if not obj.pk:
             return "vygeneruje se po uložení"
         return format_html('<a href="{0}" target="_blank" rel="noopener">{0}</a>', obj.get_absolute_url())
+
+
+@admin.register(HouseVisit)
+class HouseVisitAdmin(admin.ModelAdmin):
+    """Log of visits. "Přehrát" opens the house and walks through it the way the visitor did."""
+
+    list_display = ["started_at", "name", "link", "duration", "replay"]
+    list_filter = ["started_at", "link"]
+    search_fields = ["name"]
+    date_hierarchy = "started_at"
+    fields = readonly_fields = ["name", "link", "started_at", "duration", "size", "replay"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="délka", ordering="seconds")
+    def duration(self, obj):
+        minutes, seconds = divmod(round(obj.seconds), 60)
+        return f"{minutes}:{seconds:02d}"
+
+    @admin.display(description="velikost záznamu")
+    def size(self, obj):
+        return f"{sum(len(p.data) for p in obj.parts.all()) / 1000:.0f} kB"
+
+    @admin.display(description="záznam")
+    def replay(self, obj):
+        return format_html('<a href="{}" target="_blank" rel="noopener">Přehrát</a>', obj.get_absolute_url())

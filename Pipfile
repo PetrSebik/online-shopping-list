@@ -12,6 +12,7 @@ django-components = "==0.101"
 requests = "*"
 django-environ = "==0.12.0"
 pillow = "*"
+websockets = "==15.0.1"
 
 [dev-packages]
 

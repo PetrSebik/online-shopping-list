@@ -3,6 +3,7 @@ import uuid
 from django.conf import settings
 from django.db import models
 from django.urls import reverse
+from django.utils import timezone
 
 
 class HouseVersion(models.Model):
@@ -64,3 +65,35 @@ class HouseLink(models.Model):
 
     def get_absolute_url(self):
         return reverse("dum3d", args=[self.token])
+
+
+class HouseVisit(models.Model):
+    """One visit of the 3D walk with a recording that a superuser can replay. Written by the live server (dum3d_live)."""
+
+    link = models.ForeignKey(HouseLink, verbose_name="odkaz", null=True, blank=True, on_delete=models.SET_NULL)
+    name = models.CharField("jméno", max_length=20)
+    started_at = models.DateTimeField("začátek", auto_now_add=True, db_index=True)
+    seconds = models.FloatField("délka (s)", default=0)
+
+    class Meta:
+        ordering = ["-started_at", "-id"]
+        verbose_name = "návštěva"
+        verbose_name_plural = "návštěvy"
+
+    def __str__(self):
+        return f"{self.name}, {timezone.localtime(self.started_at):%d. %m. %Y %H:%M}"
+
+    def get_absolute_url(self):
+        return reverse("dum3d_replay", args=[self.pk])
+
+
+class HouseVisitPart(models.Model):
+    """A piece of the recording: gzipped lines of JSON, see recorder.py."""
+
+    visit = models.ForeignKey(HouseVisit, on_delete=models.CASCADE, related_name="parts")
+    number = models.PositiveIntegerField()
+    data = models.BinaryField()
+
+    class Meta:
+        ordering = ["number"]
+        constraints = [models.UniqueConstraint(fields=["visit", "number"], name="dum3d_unique_part")]

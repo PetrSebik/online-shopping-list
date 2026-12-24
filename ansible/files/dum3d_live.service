@@ -1,0 +1,18 @@
+# Live server of shared walks through the 3D house (apps/dum3d/live.py). Copy to /etc/systemd/system/.
+[Unit]
+Description=Shared walks through the 3D house (WebSocket)
+After=network.target
+
+[Service]
+User=pi
+Group=pi
+WorkingDirectory=/srv/www/shopping/online-shopping-list
+ExecStart=/srv/www/shopping/online-shopping-list/venv/bin/python manage.py dum3d_live --port 8001
+Restart=always
+RestartSec=3
+# the walk must never starve the rest of the Raspberry Pi
+Nice=5
+MemoryMax=250M
+
+[Install]
+WantedBy=multi-user.target

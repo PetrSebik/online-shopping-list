@@ -1,4 +1,6 @@
+import gzip
 import io
+import json
 import uuid
 import zipfile
 
@@ -6,7 +8,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 
-from .models import HouseFile, HouseLink, HouseVersion
+from .models import HouseFile, HouseLink, HouseVersion, HouseVisit
 
 FILES = {"index.html": b"<!doctype html><title>3D</title>", "assets/app-abc123.js": b"console.log(1)",
          "assets/tex-abc123.webp": b"RIFFxxxxWEBP"}
@@ -85,3 +87,25 @@ class HouseTests(TestCase):
         self.upload()
         self.assertContains(self.client.get("/admin/dum3d/houseversion/"), "MB")
         self.assertEqual(self.client.get(f"/admin/dum3d/houseversion/{HouseVersion.current().pk}/change/").status_code, 200)
+
+    def test_replay_is_only_for_superuser(self):
+        self.upload()
+        visit = HouseVisit.objects.create(link=self.link, name="</script>", seconds=61)
+        visit.parts.create(number=1, data=gzip.compress(b'[1.5,"s",{"fire":true}]'))
+        visit.parts.create(number=0, data=gzip.compress(b'[0,"start",{}]\n[1,"me",[1,2,3,4,5],null]'))
+        url = visit.get_absolute_url()
+        self.assertEqual(self.client.get(url).content, FILES["index.html"])
+        self.assertEqual(self.client.get(url + "assets/app-abc123.js").content, FILES["assets/app-abc123.js"])
+        data = json.loads(gzip.decompress(self.client.get(url + "data").content))
+        self.assertEqual([e[1] for e in data["events"]], ["start", "me", "s"])
+        self.assertEqual((data["visit"]["name"], data["visit"]["seconds"]), ("</script>", 61))
+        self.assertContains(self.client.get("/admin/dum3d/housevisit/"), url)
+        self.assertContains(self.client.get(f"/admin/dum3d/housevisit/{visit.pk}/change/"), "1:01")
+        self.link.delete()   # the log stays when a link is revoked
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.client.force_login(get_user_model().objects.create_user("clen", password="x", is_staff=True))
+        for name in ("", "data", "assets/app-abc123.js"):
+            self.assertEqual(self.client.get(url + name).status_code, 404)
+        self.client.logout()
+        for name in ("", "data", "assets/app-abc123.js"):
+            self.assertRedirects(self.client.get(url + name), f"/login/?next={url}{name}", fetch_redirect_response=False)
