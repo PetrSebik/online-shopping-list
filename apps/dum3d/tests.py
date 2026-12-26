@@ -3,16 +3,18 @@ import io
 import json
 import uuid
 import zipfile
+from unittest import mock
 
 from asgiref.sync import async_to_sync
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import DatabaseError
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from .management.commands.dum3d_live import link_exists, save_chat
-from .models import HouseFile, HouseLink, HouseLook, HouseMessage, HouseVariant, HouseVersion, HouseVisit
+from .models import HouseFile, HouseLink, HouseLook, HouseMessage, HouseOpening, HouseVariant, HouseVersion, HouseVisit
 
 FILES = {"index.html": b"<!doctype html><title>3D</title>", "assets/app-abc123.js": b"console.log(1)",
          "assets/tex-abc123.webp": b"RIFFxxxxWEBP"}
@@ -117,8 +119,49 @@ class HouseTests(TestCase):
         link.refresh_from_db()
         self.assertEqual((link.house, link.note), ("dagmar", "jiná"))
 
+    def test_link_for_one_is_not_shared_or_recorded(self):
+        self.client.post("/admin/dum3d/houselink/add/", {"house": "main", "note": "firma"})   # shared not ticked
+        link = HouseLink.objects.get(note="firma")
+        url = link.get_absolute_url()
+        self.assertEqual(url, f"/dum/prohlidka/{link.token}/")
+        self.upload()
+        for name, data in FILES.items():
+            self.assertEqual(self.client.get(url + ("" if name == "index.html" else name)).content, data)
+        # each link works only at its own address, and the live server refuses the one that is not shared
+        self.assertEqual(self.client.get(f"/dum/{link.token}/").status_code, 404)
+        self.assertEqual(self.client.get(f"/dum/prohlidka/{self.link.token}/").status_code, 404)
+        self.assertFalse(async_to_sync(link_exists)(str(link.token)))
+        # saved colours are read, but not even a superuser changes them here
+        HouseLook.change({"floor": 2}, None)
+        self.assertEqual(self.client.get(url + "vzhled").json(), {"look": {"floor": 2}, "admin": False})
+        r = self.client.post(url + "vzhled", json.dumps({"floor": 1}), content_type="application/json")
+        self.assertEqual((r.status_code, HouseLook.current()), (403, {"floor": 2}))
+        self.assertEqual(self.client.get(url + "varianty").status_code, 404)
+        self.assertEqual(self.client.get(f"/admin/dum3d/houselink/{link.pk}/change/").status_code, 200)
+
+    def test_openings_are_logged(self):
+        solo = HouseLink.objects.create(note="firma", shared=False)
+        dagmar = HouseLink.objects.create(note="katalog", house="dagmar")
+        self.upload()
+        self.upload(house="dagmar")
+        phone = {"User-Agent": "Mozilla/5.0 (Linux; Android 15) Chrome/140"}
+        self.client.get(solo.get_absolute_url(), headers=phone)   # the owner does not count
+        self.assertContains(self.client.get("/admin/dum3d/houselink/"), "zatím ne", 3)
+        guest = Client(headers=phone)
+        for link in (solo, dagmar, dagmar, self.link):
+            guest.get(link.get_absolute_url())
+        guest.get(dagmar.get_absolute_url() + "assets/app-abc123.js")
+        guest.head(dagmar.get_absolute_url())
+        guest.get(dagmar.get_absolute_url(), headers={"User-Agent": "Slackbot-LinkExpanding 1.0"})
+        self.assertEqual([o.link for o in HouseOpening.objects.all()], [self.link, dagmar, dagmar, solo])
+        self.assertContains(self.client.get("/admin/dum3d/houselink/"), "2×, naposledy")
+        self.assertContains(self.client.get("/admin/dum3d/houseopening/"), "katalog")
+        with mock.patch.object(HouseOpening.objects, "create", side_effect=DatabaseError):
+            self.assertEqual(guest.get(solo.get_absolute_url()).status_code, 200)
+
     def test_house_has_to_be_picked(self):
-        self.assertNotContains(self.client.get("/admin/dum3d/houselink/add/"), "checked")
+        form = self.client.get("/admin/dum3d/houselink/add/").context["adminform"].form
+        self.assertIsNone(form["house"].value())
         self.assertEqual(self.client.post("/admin/dum3d/houselink/add/", {"note": "x"}).status_code, 200)
         self.assertEqual(self.client.post("/admin/dum3d/houseversion/add/", {"zip_file": make_zip(FILES)}).status_code, 200)
         self.assertEqual((HouseLink.objects.count(), HouseVersion.objects.count()), (1, 0))

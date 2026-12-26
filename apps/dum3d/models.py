@@ -60,10 +60,17 @@ class HouseLink(models.Model):
     """Secret address of one 3D house: /dum/<token>/. Anyone with the link can open it, no login.
 
     Delete a link to revoke it; add a new one to get a fresh address.
+    A link that is not shared is /dum/prohlidka/<token>/: everybody walks alone, is not asked for a name and what
+    they do is not recorded, only the time of opening (HouseOpening). The page itself recognises it by the address.
     """
 
     token = models.UUIDField("token", default=uuid.uuid4, unique=True, editable=False)
     house = models.CharField("dům", max_length=16, choices=House, default=House.MAIN)
+    shared = models.BooleanField(
+        "společná procházka", default=True,
+        help_text="Lidé se v domě vidí, píšou si a jejich návštěvy se nahrávají. Bez zaškrtnutí si dům každý projde sám, "
+                  "nezadává jméno a zapíše se jen čas otevření. Týká se jen našeho domu.",
+    )
     note = models.CharField("komu / k čemu", max_length=255, blank=True)
     created_at = models.DateTimeField("vytvořeno", auto_now_add=True)
 
@@ -76,7 +83,22 @@ class HouseLink(models.Model):
         return self.note or str(self.token)
 
     def get_absolute_url(self):
-        return reverse("dum3d", args=[self.token])
+        return reverse("dum3d" if self.shared else "dum3d_solo", args=[self.token])
+
+
+class HouseOpening(models.Model):
+    """Somebody opened the page of a link. Only the time is kept, nothing about the person or their device."""
+
+    link = models.ForeignKey(HouseLink, verbose_name="odkaz", on_delete=models.CASCADE, related_name="openings")
+    opened_at = models.DateTimeField("čas", auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-opened_at", "-id"]
+        verbose_name = "otevření odkazu"
+        verbose_name_plural = "otevření odkazů"
+
+    def __str__(self):
+        return f"{self.link}, {timezone.localtime(self.opened_at):%d. %m. %Y %H:%M}"
 
 
 class HouseLook(models.Model):

@@ -1,16 +1,20 @@
 import gzip
 import json
+import logging
 import re
 from functools import wraps
 
 from django.contrib.auth.views import redirect_to_login
+from django.db import DatabaseError, transaction
 from django.http import Http404, HttpResponse, JsonResponse
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_http_methods, require_safe
 
 from . import archive, live
-from .models import House, HouseFile, HouseLink, HouseLook, HouseVariant, HouseVersion, HouseVisit
+from .models import House, HouseFile, HouseLink, HouseLook, HouseOpening, HouseVariant, HouseVersion, HouseVisit
+
+logger = logging.getLogger(__name__)
 
 EMPTY = """<!DOCTYPE html><html lang="cs"><meta charset="utf-8"><title>3D dům</title>
 <body style="font:16px system-ui;padding:40px">Model zatím není nahraný.</body></html>"""
@@ -24,10 +28,32 @@ def _private(response, cache="private, no-cache"):
     return response
 
 
+# programs that open a link by themselves, e.g. to show its preview in a chat
+ROBOTS = re.compile(r"bot|crawl|spider|preview|scan|facebookexternalhit|whatsapp|curl|python", re.I)
+
+
+def _log_opening(request, link):
+    """Note the time somebody opened the link; the owner and robots do not count."""
+    agent = request.headers.get("User-Agent", "")
+    if request.method != "GET" or not agent or ROBOTS.search(agent) or "prefetch" in request.headers.get("Sec-Purpose", ""):
+        return
+    if request.user.is_superuser:
+        return
+    try:
+        with transaction.atomic():
+            HouseOpening.objects.create(link=link)
+    except DatabaseError:   # a busy database must not keep the visitor out
+        logger.exception("saving an opening failed")
+
+
 @require_safe
-def file_view(request, token, name="index.html"):
+def file_view(request, token, name="index.html", shared=True):
     """The 3D house of the link and its files. No login: access is by knowing the secret link. Unknown or revoked token → 404."""
-    return _file(request, name, get_object_or_404(HouseLink, token=token).house)
+    link = get_object_or_404(HouseLink, token=token, shared=shared)
+    response = _file(request, name, link.house)
+    if name == "index.html":
+        _log_opening(request, link)
+    return response
 
 
 def _file(request, name, house=House.MAIN):
@@ -51,14 +77,14 @@ def _file(request, name, house=House.MAIN):
 
 
 @require_http_methods(["GET", "HEAD", "POST"])
-def look_view(request, token):
-    """Saved colours of the house. Everybody with the link reads them, only a superuser changes them.
+def look_view(request, token, shared=True):
+    """Saved colours of the house. Everybody with the link reads them, only a superuser changes them, on a shared link.
 
     The page is a static file without a Django template, so a superuser gets the CSRF token here.
     """
-    if not HouseLink.objects.filter(token=token, house=House.MAIN).exists():
+    if not HouseLink.objects.filter(token=token, house=House.MAIN, shared=shared).exists():
         raise Http404
-    admin = request.user.is_superuser
+    admin = shared and request.user.is_superuser
     if request.method == "POST":
         if not admin:
             return _private(JsonResponse({"error": "jen pro správce"}, status=403), "private, no-store")
@@ -111,7 +137,7 @@ def _variant_values(sent):
 @require_http_methods(["GET", "HEAD", "POST"])
 def variants_view(request, token):
     """Saved variants. Everybody with the link reads them; a superuser adds, changes ("id") and deletes ("delete") them."""
-    if not HouseLink.objects.filter(token=token, house=House.MAIN).exists():
+    if not HouseLink.objects.filter(token=token, house=House.MAIN, shared=True).exists():
         raise Http404
     saved = None
     if request.method == "POST":

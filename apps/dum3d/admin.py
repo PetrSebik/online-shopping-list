@@ -1,10 +1,11 @@
 from django import forms
 from django.contrib import admin
-from django.db.models import Count, Sum
+from django.db.models import Count, Max, Sum
+from django.utils import timezone
 from django.utils.html import format_html
 
 from . import archive
-from .models import House, HouseFile, HouseLink, HouseLook, HouseMessage, HouseVariant, HouseVersion, HouseVisit
+from .models import House, HouseFile, HouseLink, HouseLook, HouseMessage, HouseOpening, HouseVariant, HouseVersion, HouseVisit
 
 
 class HouseForm(forms.ModelForm):
@@ -84,18 +85,47 @@ class HouseLinkAdmin(admin.ModelAdmin):
 
     form = HouseForm
     list_filter = ["house"]
-    list_display = ["__str__", "house", "url", "created_at"]
-    fields = ["house", "note", "url", "created_at"]
+    list_display = ["__str__", "house", "shared", "url", "opened", "created_at"]
+    fields = ["house", "shared", "note", "url", "opened", "created_at"]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(n=Count("openings"), last=Max("openings__opened_at"))
 
     def get_readonly_fields(self, request, obj=None):
         # an address that was already sent to somebody must not start showing another house
-        return ["house", "url", "created_at"] if obj else ["url", "created_at"]
+        fields = ["url", "opened", "created_at"]
+        return ["house", "shared", *fields] if obj else fields
+
+    @admin.display(description="otevřeno", ordering="last")
+    def opened(self, obj):
+        return f"{obj.n}×, naposledy {timezone.localtime(obj.last):%d. %m. %Y %H:%M}" if getattr(obj, "n", 0) else "zatím ne"
 
     @admin.display(description="adresa")
     def url(self, obj):
         if not obj.pk:
             return "vygeneruje se po uložení"
         return format_html('<a href="{0}" target="_blank" rel="noopener">{0}</a>', obj.get_absolute_url())
+
+
+@admin.register(HouseOpening)
+class HouseOpeningAdmin(admin.ModelAdmin):
+    """When somebody opened which link. Opening it while logged in as a superuser does not count."""
+
+    list_display = ["opened_at", "link", "house"]
+    list_filter = ["link", "link__house"]
+    list_select_related = ["link"]
+    date_hierarchy = "opened_at"
+    fields = readonly_fields = ["opened_at", "link", "house"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description="dům", ordering="link__house")
+    def house(self, obj):
+        return obj.link.get_house_display()
 
 
 @admin.register(HouseLook)
