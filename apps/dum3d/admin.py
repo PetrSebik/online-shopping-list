@@ -4,15 +4,26 @@ from django.db.models import Count, Sum
 from django.utils.html import format_html
 
 from . import archive
-from .models import HouseFile, HouseLink, HouseLook, HouseMessage, HouseVersion, HouseVisit
+from .models import House, HouseFile, HouseLink, HouseLook, HouseMessage, HouseVariant, HouseVersion, HouseVisit
 
 
-class UploadForm(forms.ModelForm):
-    zip_file = forms.FileField(label="zip s modelem", help_text="Vyrobí ho `npm run web` v projektu 3D procházky.")
+class HouseForm(forms.ModelForm):
+    """The house has to be picked by hand, so a zip or a link never ends up at the other house by mistake."""
+
+    house = forms.ChoiceField(label="dům", choices=House, widget=forms.RadioSelect)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.instance.pk:
+            self.initial.pop("house", None)
+
+
+class UploadForm(HouseForm):
+    zip_file = forms.FileField(label="zip s modelem", help_text="Vyrobí ho `npm run web` v projektu daného domu.")
 
     class Meta:
         model = HouseVersion
-        fields = ["note"]
+        fields = ["house", "note"]
 
     def clean_zip_file(self):
         try:
@@ -24,9 +35,10 @@ class UploadForm(forms.ModelForm):
 
 @admin.register(HouseVersion)
 class HouseVersionAdmin(admin.ModelAdmin):
-    """Upload of the built 3D walk. All links show the newest version."""
+    """Upload of a built 3D house. Links of the house show its newest version."""
 
-    list_display = ["uploaded_at", "files_count", "size", "is_current", "note", "uploaded_by"]
+    list_filter = ["house"]
+    list_display = ["uploaded_at", "house", "files_count", "size", "is_current", "note", "uploaded_by"]
 
     def get_queryset(self, request):
         return super().get_queryset(request).annotate(n=Count("files"), total=Sum("files__size"))
@@ -37,10 +49,11 @@ class HouseVersionAdmin(admin.ModelAdmin):
         return super().get_form(request, obj, **kwargs)
 
     def get_fields(self, request, obj=None):
-        return ["zip_file", "note"] if obj is None else ["uploaded_at", "uploaded_by", "files_count", "size", "note"]
+        return ["house", "zip_file", "note"] if obj is None else ["house", "uploaded_at", "uploaded_by", "files_count", "size", "note"]
 
     def get_readonly_fields(self, request, obj=None):
-        return ["uploaded_at", "uploaded_by", "files_count", "size"]
+        fields = ["uploaded_at", "uploaded_by", "files_count", "size"]
+        return ["house", *fields] if obj else fields
 
     def save_model(self, request, obj, form, change):
         if not change:
@@ -62,16 +75,21 @@ class HouseVersionAdmin(admin.ModelAdmin):
 
     @admin.display(description="zobrazená", boolean=True)
     def is_current(self, obj):
-        return obj == HouseVersion.current()
+        return obj == HouseVersion.current(obj.house)
 
 
 @admin.register(HouseLink)
 class HouseLinkAdmin(admin.ModelAdmin):
     """Secret links for the family. Saving a new one generates its address, deleting one disables it."""
 
-    list_display = ["__str__", "url", "created_at"]
-    fields = ["note", "url", "created_at"]
-    readonly_fields = ["url", "created_at"]
+    form = HouseForm
+    list_filter = ["house"]
+    list_display = ["__str__", "house", "url", "created_at"]
+    fields = ["house", "note", "url", "created_at"]
+
+    def get_readonly_fields(self, request, obj=None):
+        # an address that was already sent to somebody must not start showing another house
+        return ["house", "url", "created_at"] if obj else ["url", "created_at"]
 
     @admin.display(description="adresa")
     def url(self, obj):
@@ -94,6 +112,28 @@ class HouseLookAdmin(admin.ModelAdmin):
         return False
 
     @admin.display(description="uložených barev")
+    def count(self, obj):
+        return len(obj.state)
+
+
+@admin.register(HouseVariant)
+class HouseVariantAdmin(admin.ModelAdmin):
+    """Saved variants. They are made in the 3D page; here they can be renamed or deleted."""
+
+    list_display = ["name", "place", "note", "picture", "updated_at", "updated_by"]
+    list_filter = ["place"]
+    search_fields = ["name", "note"]
+    fields = ["name", "note", "place", "picture", "count", "created_at", "updated_at", "updated_by"]
+    readonly_fields = fields[2:]
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.display(description="fotka")
+    def picture(self, obj):
+        return format_html('<img src="{}" alt="" style="height:60px">', obj.image) if obj.image else "–"
+
+    @admin.display(description="uložených hodnot")
     def count(self, obj):
         return len(obj.state)
 

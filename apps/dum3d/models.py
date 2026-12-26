@@ -6,13 +6,24 @@ from django.urls import reverse
 from django.utils import timezone
 
 
+class House(models.TextChoices):
+    """Which house an upload and a link belong to. A link never shows files of another house.
+
+    Only MAIN has shared walks, chat, recordings, saved colours and variants; the others are just the uploaded page.
+    """
+
+    MAIN = "main", "Náš dům"
+    DAGMAR = "dagmar", "Dagmar"
+
+
 class HouseVersion(models.Model):
-    """One uploaded build of the 3D walk; the newest one is what every share link shows.
+    """One uploaded build of a 3D house; the newest one of the house is what its share links show.
 
     The files live in the database: the git repository is public and media/ is served without login, and the model
     is an exact floor plan of a real house. Older versions stay, so a bad upload is rolled back by deleting the newest.
     """
 
+    house = models.CharField("dům", max_length=16, choices=House, default=House.MAIN)
     note = models.CharField("poznámka", max_length=255, blank=True)
     uploaded_at = models.DateTimeField("nahráno", auto_now_add=True)
     uploaded_by = models.ForeignKey(
@@ -28,8 +39,8 @@ class HouseVersion(models.Model):
         return f"{self.uploaded_at:%d. %m. %Y %H:%M}"
 
     @classmethod
-    def current(cls):
-        return cls.objects.first()
+    def current(cls, house=House.MAIN):
+        return cls.objects.filter(house=house).first()
 
 
 class HouseFile(models.Model):
@@ -46,12 +57,13 @@ class HouseFile(models.Model):
 
 
 class HouseLink(models.Model):
-    """Secret address of the 3D walk: /dum/<token>/. Anyone with the link can open it, no login.
+    """Secret address of one 3D house: /dum/<token>/. Anyone with the link can open it, no login.
 
     Delete a link to revoke it; add a new one to get a fresh address.
     """
 
     token = models.UUIDField("token", default=uuid.uuid4, unique=True, editable=False)
+    house = models.CharField("dům", max_length=16, choices=House, default=House.MAIN)
     note = models.CharField("komu / k čemu", max_length=255, blank=True)
     created_at = models.DateTimeField("vytvořeno", auto_now_add=True)
 
@@ -100,6 +112,40 @@ class HouseLook(models.Model):
             look.state = {**look.state, **changes}
             look.updated_by = user
             look.save()
+
+
+class HouseVariant(models.Model):
+    """A named look of one place (kitchen, a room, outside, the whole house) that people switch to in the 3D page.
+
+    Everybody with a link sees them, only a superuser saves them. Like the live server, the site does not know
+    what the places and keys mean.
+    """
+
+    MAX_COUNT = 100
+
+    name = models.CharField("název", max_length=40)
+    note = models.CharField("poznámka", max_length=200, blank=True)
+    place = models.CharField("místo", max_length=16)
+    state = models.JSONField("barvy a typy", default=dict)
+    view = models.JSONField("odkud je fotka", null=True, blank=True)   # [x, y, z, yaw, pitch]
+    image = models.TextField("fotka", blank=True)   # small JPEG as a data: address
+    created_at = models.DateTimeField("vytvořeno", auto_now_add=True)
+    updated_at = models.DateTimeField("změněno", auto_now=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, verbose_name="uložil", null=True, blank=True, on_delete=models.SET_NULL
+    )
+
+    class Meta:
+        ordering = ["id"]
+        verbose_name = "varianta"
+        verbose_name_plural = "varianty"
+
+    def __str__(self):
+        return self.name
+
+    def public(self):
+        return {"id": self.pk, "name": self.name, "note": self.note, "place": self.place, "state": self.state,
+                "view": self.view, "image": self.image}
 
 
 class HouseVisit(models.Model):

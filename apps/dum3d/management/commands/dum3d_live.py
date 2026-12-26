@@ -8,7 +8,7 @@ from django.db import DatabaseError, close_old_connections
 from websockets.asyncio.server import serve
 
 from apps.dum3d import live
-from apps.dum3d.models import HouseLink, HouseLook, HouseMessage, HouseVisit
+from apps.dum3d.models import House, HouseLink, HouseLook, HouseMessage, HouseVisit
 
 logger = logging.getLogger(__name__)
 known = set()
@@ -18,7 +18,7 @@ known = set()
 def link_exists(token):
     close_old_connections()
     try:
-        exists = HouseLink.objects.filter(token=token).exists()
+        exists = HouseLink.objects.filter(token=token, house=House.MAIN).exists()
     except DatabaseError:   # e.g. locked during a migration: keep running walks, refuse unknown links
         logger.exception("link check failed")
         return token in known

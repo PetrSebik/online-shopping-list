@@ -1,5 +1,6 @@
 import gzip
 import json
+import re
 from functools import wraps
 
 from django.contrib.auth.views import redirect_to_login
@@ -9,7 +10,7 @@ from django.shortcuts import get_object_or_404
 from django.views.decorators.http import require_http_methods, require_safe
 
 from . import archive, live
-from .models import HouseFile, HouseLink, HouseLook, HouseVersion, HouseVisit
+from .models import House, HouseFile, HouseLink, HouseLook, HouseVariant, HouseVersion, HouseVisit
 
 EMPTY = """<!DOCTYPE html><html lang="cs"><meta charset="utf-8"><title>3D dům</title>
 <body style="font:16px system-ui;padding:40px">Model zatím není nahraný.</body></html>"""
@@ -25,14 +26,12 @@ def _private(response, cache="private, no-cache"):
 
 @require_safe
 def file_view(request, token, name="index.html"):
-    """The 3D walk and its files. No login: access is by knowing the secret link. Unknown or revoked token → 404."""
-    if not HouseLink.objects.filter(token=token).exists():
-        raise Http404
-    return _file(request, name)
+    """The 3D house of the link and its files. No login: access is by knowing the secret link. Unknown or revoked token → 404."""
+    return _file(request, name, get_object_or_404(HouseLink, token=token).house)
 
 
-def _file(request, name):
-    version = HouseVersion.current()
+def _file(request, name, house=House.MAIN):
+    version = HouseVersion.current(house)
     if not version and name == "index.html":
         return _private(HttpResponse(EMPTY))
     file = HouseFile.objects.filter(version=version, name=name).first()
@@ -57,7 +56,7 @@ def look_view(request, token):
 
     The page is a static file without a Django template, so a superuser gets the CSRF token here.
     """
-    if not HouseLink.objects.filter(token=token).exists():
+    if not HouseLink.objects.filter(token=token, house=House.MAIN).exists():
         raise Http404
     admin = request.user.is_superuser
     if request.method == "POST":
@@ -74,6 +73,72 @@ def look_view(request, token):
     data = {"look": HouseLook.current(), "admin": admin}
     if admin:
         data["csrf"] = get_token(request)
+    return _private(JsonResponse(data), "private, no-store")
+
+
+PLACE = re.compile(r"[a-z0-9.]{1,16}")
+IMAGE = re.compile(r"data:image/jpeg;base64,[A-Za-z0-9+/]+={0,2}")
+MAX_IMAGE = 60_000
+
+
+def _variant_values(sent):
+    """Checked fields of a sent variant, or None. Only the fields that were sent are returned."""
+    values = {}
+    if "name" in sent:
+        values["name"] = live.clean_text(sent["name"], 40)
+        if not values["name"]:
+            return None
+    if "note" in sent:
+        values["note"] = live.clean_text(sent["note"], 200)
+    if "place" in sent:
+        if not isinstance(sent["place"], str) or not PLACE.fullmatch(sent["place"]):
+            return None
+        values["place"] = sent["place"]
+    if "state" in sent:
+        values["state"] = live.clean_state(sent["state"])
+        if not values["state"] or values["state"] != sent["state"] or len(values["state"]) > live.MAX_KEYS:
+            return None
+    if "view" in sent:
+        values["view"] = live.clean_numbers(sent["view"], 5)
+    if "image" in sent:
+        image = sent["image"]
+        if not isinstance(image, str) or len(image) > MAX_IMAGE or (image and not IMAGE.fullmatch(image)):
+            return None
+        values["image"] = image
+    return values
+
+
+@require_http_methods(["GET", "HEAD", "POST"])
+def variants_view(request, token):
+    """Saved variants. Everybody with the link reads them; a superuser adds, changes ("id") and deletes ("delete") them."""
+    if not HouseLink.objects.filter(token=token, house=House.MAIN).exists():
+        raise Http404
+    saved = None
+    if request.method == "POST":
+        if not request.user.is_superuser:
+            return _private(JsonResponse({"error": "jen pro správce"}, status=403), "private, no-store")
+        try:
+            sent = json.loads(request.body)
+        except ValueError:
+            sent = None
+        pk = sent.get("id") if isinstance(sent, dict) else None
+        values = _variant_values(sent) if isinstance(sent, dict) else None
+        if values is None or (pk is not None and type(pk) is not int):
+            return _private(JsonResponse({"error": "neplatná varianta"}, status=400), "private, no-store")
+        if pk is None:
+            if not {"name", "place", "state"} <= values.keys() or HouseVariant.objects.count() >= HouseVariant.MAX_COUNT:
+                return _private(JsonResponse({"error": "neplatná varianta"}, status=400), "private, no-store")
+            saved = HouseVariant.objects.create(**values, updated_by=request.user).pk
+        elif sent.get("delete") is True:
+            HouseVariant.objects.filter(pk=pk).delete()
+        else:
+            variant = get_object_or_404(HouseVariant, pk=pk)
+            for key, value in values.items():
+                setattr(variant, key, value)
+            variant.updated_by = request.user
+            variant.save()
+            saved = pk
+    data = {"variants": [v.public() for v in HouseVariant.objects.all()], "saved": saved}
     return _private(JsonResponse(data), "private, no-store")
 
 

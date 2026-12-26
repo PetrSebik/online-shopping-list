@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views import file_view, look_view, replay_data_view, replay_view
+from .views import file_view, look_view, replay_data_view, replay_view, variants_view
 
 urlpatterns = [
     # recordings of visits, only for a superuser
@@ -10,5 +10,6 @@ urlpatterns = [
     # the walk itself; /dum/<token>/live is the WebSocket of shared walks, nginx sends it to dum3d_live
     path("<uuid:token>/", file_view, name="dum3d"),
     path("<uuid:token>/vzhled", look_view, name="dum3d_look"),
+    path("<uuid:token>/varianty", variants_view, name="dum3d_variants"),
     path("<uuid:token>/<path:name>", file_view, name="dum3d_file"),
 ]
